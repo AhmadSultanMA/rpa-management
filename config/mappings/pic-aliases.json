@@ -1,0 +1,129 @@
+{
+  "entries": [
+    {
+      "fullName": "Andhini Widyasari Putri",
+      "role": "DEVELOPER",
+      "team": "ASP",
+      "aliases": ["Andhini", "Andhin", "Andhini Widyasari Putri"]
+    },
+    {
+      "fullName": "Faisal Abraham",
+      "role": "DEVELOPER",
+      "team": "ASP",
+      "aliases": ["Faisal", "Faisal Abraham"]
+    },
+    {
+      "fullName": "Muhammad Faiq Ardyanto Putro",
+      "role": "DEVELOPER",
+      "team": "ASP",
+      "aliases": [
+        "Muhammad Faiq Ardyanto Putro",
+        "M. Faiq Ardyanto Putro",
+        "Faiq"
+      ]
+    },
+    {
+      "fullName": "Silvia Ayu Anggraeini",
+      "role": "RPA_LEAD",
+      "team": "ASP",
+      "aliases": ["Silvia", "Silvia Ayu Anggraeini"]
+    },
+    {
+      "fullName": "Untung Jaya",
+      "role": "DEVELOPER",
+      "team": "IDG",
+      "aliases": ["Untung Jaya", "Pak Untung", "Untung"]
+    },
+    {
+      "fullName": "Kanz",
+      "role": "DEVELOPER",
+      "team": "IDG",
+      "aliases": ["Kanz"]
+    },
+    {
+      "fullName": "Kevin",
+      "role": "DEVELOPER",
+      "team": "IDG",
+      "aliases": ["Kevin"]
+    },
+    {
+      "fullName": "Hamzah",
+      "role": "DEVELOPER",
+      "team": "IDG",
+      "aliases": ["Hamzah"]
+    },
+    {
+      "fullName": "Sofyan",
+      "role": "DEVELOPER",
+      "team": "IDG",
+      "aliases": ["Sofyan"]
+    },
+    {
+      "fullName": "Ihsan Fikri",
+      "role": "DEVELOPER",
+      "team": "IDG",
+      "aliases": ["Ihsan Fikri"]
+    },
+    {
+      "fullName": "Ilham Muhammad Daffa",
+      "role": "DEVELOPER",
+      "team": "IDG",
+      "aliases": ["Ilham Muhammad Daffa"]
+    },
+    {
+      "fullName": "Muhammad Zaidaan Putratama",
+      "role": "DEVELOPER",
+      "team": "IDG",
+      "aliases": ["Muhammad Zaidaan Putratama"]
+    },
+    {
+      "fullName": "Hanif Fahruri",
+      "role": "DEVELOPER",
+      "team": "IDG",
+      "aliases": ["Hanif", "Hanif Fahruri"]
+    },
+    {
+      "fullName": "Anggun Karenina Fishabilillah",
+      "role": "PROJECT_MANAGER",
+      "team": "IDG",
+      "aliases": ["Anggun Karenina Fishabilillah", "Anggun"]
+    },
+    {
+      "fullName": "Tiara Zilzaha Angjalni",
+      "role": "PMO",
+      "team": "PMO",
+      "aliases": ["Tiara Zilzaha Angjalni", "Tiara Zilzaha"]
+    },
+    {
+      "fullName": "Manis Hanggraeni",
+      "role": "PMO",
+      "team": "PMO",
+      "aliases": ["Manis Hanggraeni"]
+    },
+    {
+      "fullName": "Sukmadhia Aqila Risnuasa",
+      "role": "PMO",
+      "team": "PMO",
+      "aliases": ["Sukmadhia Aqila Risnuasa"]
+    },
+    {
+      "fullName": "Joko Triatmojo",
+      "role": "PMO",
+      "team": "PMO",
+      "aliases": ["Joko Triatmojo"]
+    },
+    {
+      "fullName": "Septi Atmanegara",
+      "role": "PMO",
+      "team": "PMO",
+      "aliases": ["Septi Atmanegara"]
+    },
+    {
+      "fullName": "Rizal Habsi",
+      "email": "rizal.habsi@bankbsi.co.id",
+      "role": "PMO",
+      "team": "PMO",
+      "aliases": ["rizal.habsi@bankbsi.co.id", "Rizal Habsi"]
+    }
+  ]
+}

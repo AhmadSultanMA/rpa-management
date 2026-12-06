@@ -1,0 +1,497 @@
+// RPA Management Platform — relational schema
+// Skill: excel-to-relational-db. Provider SQLite (dev) — switch to "postgresql" for production.
+// Notes for PostgreSQL migration:
+//   * DateTime date-only columns can be annotated with @db.Date
+//   * Json columns map to JSONB automatically
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum PicRole {
+  RPA_LEAD
+  DEVELOPER
+  PMO
+  PROJECT_MANAGER
+  INFRA_ADMIN
+  BUSINESS_USER
+  VIEWER
+}
+
+enum PicTeam {
+  ASP
+  IDG
+  BUSINESS
+  PMO
+  OTHER
+}
+
+/// Full lifecycle vocabulary used in the Excel data-validation lists (12 values).
+enum LifecycleStatus {
+  NOT_STARTED
+  FS_MEETING
+  WAITING_CR
+  DEVELOPMENT
+  SIT_UAT
+  RCB
+  DEPLOYMENT
+  TMP
+  PTR
+  LIVE
+  ON_HOLD
+  RETIRED
+}
+
+enum Priority {
+  NON_ACTIVE
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+/// SDLC phases tracked in Manage RPA columns R..AJ
+enum PhaseType {
+  DEVELOPMENT
+  TMP
+  SIT_UAT
+  RCB
+  GO_LIVE
+}
+
+enum PhaseStatus {
+  NONE
+  ON_PROGRESS
+  DONE
+  ON_HOLD
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  REVIEW
+  DONE
+  BLOCKED
+}
+
+enum TaskOrigin {
+  TODO_SHEET
+  TIMELINE_FALLBACK
+  WEB
+}
+
+enum Environment {
+  PRODUCTION
+  SIT_UAT
+  DEVELOPMENT
+  PC_LOCAL
+}
+
+enum ServerRole {
+  ROBOT_UNATTENDED
+  ROBOT_ATTENDED
+  STUDIO
+  ORCHESTRATOR
+  DATABASE
+}
+
+enum NodeStatus {
+  ACTIVE
+  NON_ACTIVE
+  MAINTENANCE
+  RETIRED
+}
+
+enum LicenseType {
+  UNATTENDED
+  ATTENDED
+  STUDIO
+  ORCHESTRATOR
+  M365
+  CONCURRENT
+}
+
+enum ScheduleFreq {
+  DAILY
+  WEEKLY
+  MONTHLY
+  INTERVAL
+  EVENT_TRIGGERED
+  ON_DEMAND
+}
+
+enum BotStatus {
+  ACTIVE
+  INACTIVE
+  MAINTENANCE
+  ERROR
+  PLANNED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  EXCEL_SYNC
+  CONFLICT_RESOLVED
+}
+
+enum ChangeSource {
+  WEB
+  EXCEL_IMPORT
+  SYSTEM
+}
+
+enum ConflictState {
+  PENDING
+  ACCEPTED_EXCEL
+  KEPT_WEB
+  DISMISSED
+}
+
+enum ImportMode {
+  INITIAL
+  REIMPORT
+  ROUNDTRIP
+}
+
+// ───────────────────────────── People ─────────────────────────────
+
+model Pic {
+  id        String   @id @default(cuid())
+  /// normalized canonical key (lowercase full name) — idempotent upsert key
+  sourceKey String   @unique
+  fullName  String
+  email     String?  @unique
+  role      PicRole  @default(DEVELOPER)
+  team      PicTeam  @default(OTHER)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  aliases       PicAlias[]
+  ledProjects   Project[]         @relation("ProjectLead")
+  tasks         ToDoTask[]        @relation("TaskPic")
+  baselineTasks ToDoTask[]        @relation("TaskBaselinePic")
+  timelines     ProjectTimeline[]
+  servers       ServerNode[]
+}
+
+/// Alias dictionary (rpa-data-sync-reconciler › Entity Resolution)
+model PicAlias {
+  id    String @id @default(cuid())
+  /// normalized alias: lowercase, trimmed, zero-width chars removed
+  alias String @unique
+  picId String
+  pic   Pic    @relation(fields: [picId], references: [id], onDelete: Cascade)
+}
+
+// ───────────────────────────── Projects ─────────────────────────────
+
+model Project {
+  id                String           @id @default(cuid())
+  projectCode       String           @unique // PRJ-001 (generated)
+  sourceKey         String           @unique // normalized project name
+  projectName       String
+  businessUnit      String?
+  lifecycleStatus   LifecycleStatus  @default(NOT_STARTED)
+  priority          Priority         @default(MEDIUM)
+  description       String?
+  interconnection   String?
+  requiredSoftware  String?
+  productOwnerUnit  String?
+  picUserContact    String?
+  picPmoName        String?
+  picPmName         String?
+  leadPicId         String?
+  leadPic           Pic?             @relation("ProjectLead", fields: [leadPicId], references: [id], onDelete: SetNull)
+  picIdgName        String?
+  crName            String?
+  crDate            DateTime?
+  /// INP-xxxx / INT-xxx reference — secondary match key
+  projectRefCode    String?
+  projectRefRaw     String?
+  startDate         DateTime?
+  endDate           DateTime?
+  targetGoLiveDate  DateTime?
+  goLiveDate        DateTime?
+  packageVersion    String?
+  progressNote      String?
+  /// 0..100 — computed by the reconciler (Excel "% DONE" kept as initial value)
+  overallProgress   Int              @default(0)
+  recommendedStatus LifecycleStatus?
+  /// created by fallback (Ongoing Timeline / To Do) — not present in Manage RPA
+  isUnregistered    Boolean          @default(false)
+  dataQualityFlags  Json?
+  manualWebOverride Boolean          @default(false)
+  sourceRowRef      String?
+  excelUpdatedAt    DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  aliases   ProjectAlias[]
+  timelines ProjectTimeline[]
+  tasks     ToDoTask[]
+  robots    Robot[]
+
+  @@index([lifecycleStatus])
+  @@index([businessUnit])
+  @@index([projectRefCode])
+}
+
+model ProjectAlias {
+  id        String  @id @default(cuid())
+  alias     String  @unique
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+/// SDLC phase per project (Ongoing Timeline Gantt per PIC is rendered dynamically from ToDoTask)
+model ProjectTimeline {
+  id             String      @id @default(cuid())
+  projectId      String
+  project        Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  phase          PhaseType
+  picId          String?
+  pic            Pic?        @relation(fields: [picId], references: [id], onDelete: SetNull)
+  startDate      DateTime?
+  endDate        DateTime?
+  progressPct    Int         @default(0)
+  phaseStatus    PhaseStatus @default(NONE)
+  /// On Track | Approaching Deadline | Overdue | Completed
+  timelineStatus String      @default("On Track")
+  note           String?
+  /// phase not applicable (e.g. "Tidak Ada Kegiatan TMP") → excluded from weighted progress
+  isApplicable   Boolean     @default(true)
+  /// true = dates moved manually by a lead → skip task roll-up of dates
+  datesLocked    Boolean     @default(false)
+  tasks          ToDoTask[]
+
+  @@unique([projectId, phase])
+}
+
+model ToDoTask {
+  id                String           @id @default(cuid())
+  /// projectKey|picKey|normalizedTitle (reconciler idempotency key)
+  sourceKey         String           @unique
+  projectId         String
+  project           Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  timelineId        String?
+  timeline          ProjectTimeline? @relation(fields: [timelineId], references: [id], onDelete: SetNull)
+  picId             String?
+  pic               Pic?             @relation("TaskPic", fields: [picId], references: [id], onDelete: SetNull)
+  taskTitle         String
+  priority          Priority         @default(MEDIUM)
+  complexity        String?
+  /// lifecycle stage as written in the Excel "Status" column
+  stage             LifecycleStatus?
+  status            TaskStatus       @default(TODO)
+  startDate         DateTime?
+  dueDate           DateTime?
+  manDays           Int?
+  baselineStart     DateTime?
+  baselineEnd       DateTime?
+  baselinePicId     String?
+  baselinePic       Pic?             @relation("TaskBaselinePic", fields: [baselinePicId], references: [id], onDelete: SetNull)
+  isRebaselined     Boolean          @default(false)
+  progressPct       Int              @default(0)
+  lastActivity      String?
+  lastActivityDate  DateTime?
+  businessGroup     String?
+  productOwner      String?
+  crNumber          String?
+  projectRefCode    String?
+  checklist         Json?
+  blockerNotes      String?
+  scheduleWarning   Boolean          @default(false)
+  origin            TaskOrigin       @default(TODO_SHEET)
+  manualWebOverride Boolean          @default(false)
+  sourceRowRef      String?
+  excelUpdatedAt    DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([picId, startDate, dueDate])
+  @@index([projectId])
+}
+
+// ───────────────────────────── Infrastructure ─────────────────────────────
+
+model ServerNode {
+  id            String      @id @default(cuid())
+  /// lowercase hostname — idempotent key (IP is not unique across Studio PCs in the source)
+  sourceKey     String      @unique
+  ipAddress     String
+  hostname      String
+  displayName   String
+  role          ServerRole
+  environment   Environment
+  site          String?
+  location      String?
+  osVersion     String?
+  uipathVersion String?
+  cpuCores      Int?
+  ramGb         Int?
+  storageGb     Float?
+  diskRaw       String?
+  supportApps   Json?
+  levelUser     String?
+  macAddress    String?
+  status        NodeStatus  @default(ACTIVE)
+  notes         String?
+  infraPicId    String?
+  infraPic      Pic?        @relation(fields: [infraPicId], references: [id], onDelete: SetNull)
+  sourceRowRef  String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  licenses License[]
+  robots   Robot[]
+
+  @@unique([ipAddress, hostname])
+  @@index([ipAddress])
+}
+
+model License {
+  id          String      @id @default(cuid())
+  licenseCode String      @unique
+  vendor      String
+  licenseType LicenseType
+  account     String?
+  startDate   DateTime?
+  /// null = Unknown (UiPath expiry not tracked in the source workbook) — editable in UI
+  expiryDate  DateTime?
+  serverId    String?
+  server      ServerNode? @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  /// host/IP as written in the source when no matching ServerNode exists
+  targetHost  String?
+  targetIp    String?
+  notes       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  robots Robot[]
+}
+
+/// SFTP/FTP endpoint reference. Credentials (username/password) are intentionally NOT stored.
+model SftpEndpoint {
+  id          String   @id @default(cuid())
+  sourceKey   String   @unique // host:port
+  host        String
+  port        Int?
+  type        String?
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+/// Bot job / scheduler entry (sheet Manage Robot)
+model Robot {
+  id                String         @id @default(cuid())
+  /// serverKey|projectKey
+  sourceKey         String         @unique
+  robotName         String
+  projectId         String
+  project           Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  serverId          String?
+  server            ServerNode?    @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  licenseId         String?
+  license           License?       @relation(fields: [licenseId], references: [id], onDelete: SetNull)
+  scheduleFrequency ScheduleFreq   @default(DAILY)
+  scheduleText      String?
+  /// ["MON",...] or ["ALL"]
+  activeDays        Json
+  monthDays         Json?
+  intervalMinutes   Int?
+  windowStartMin    Int?
+  windowEndMin      Int?
+  durationMinutes   Int            @default(30)
+  durationIsDefault Boolean        @default(true)
+  operationalStatus BotStatus      @default(PLANNED)
+  publishedDate     DateTime?
+  notes             String?
+  needsReview       Boolean        @default(false)
+  reviewReasons     Json?
+  sourceRowRef      String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  runSlots RobotRunSlot[]
+}
+
+model RobotRunSlot {
+  id          String @id @default(cuid())
+  robotId     String
+  robot       Robot  @relation(fields: [robotId], references: [id], onDelete: Cascade)
+  /// minutes since 00:00 WIB (0..1439)
+  startMinute Int
+
+  @@unique([robotId, startMinute])
+}
+
+// ───────────────────────────── Sync & Audit ─────────────────────────────
+
+model ImportBatch {
+  id              String     @id @default(cuid())
+  fileName        String
+  fileSha256      String
+  excelModifiedAt DateTime?
+  mode            ImportMode
+  dryRun          Boolean    @default(false)
+  stats           Json
+  report          Json
+  actorPicId      String?
+  createdAt       DateTime   @default(now())
+
+  audits    SyncAuditLog[]
+  conflicts ConflictReview[]
+
+  @@index([fileSha256])
+}
+
+model SyncAuditLog {
+  id          String       @id @default(cuid())
+  entityType  String
+  entityId    String
+  action      AuditAction
+  source      ChangeSource
+  /// Active PIC selected in the navbar (no auth in v1)
+  changedById String?
+  batchId     String?
+  batch       ImportBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  /// { field: [before, after] }
+  diffPayload Json?
+  createdAt   DateTime     @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model ConflictReview {
+  id         String        @id @default(cuid())
+  batchId    String
+  batch      ImportBatch   @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  entityType String
+  entityId   String
+  excelValue Json
+  webValue   Json
+  state      ConflictState @default(PENDING)
+  resolvedAt DateTime?
+  createdAt  DateTime      @default(now())
+
+  @@index([state])
+}
+
+/// Tunable thresholds (workload, capacity tiers, phase weights)
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}

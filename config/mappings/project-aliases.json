@@ -1,0 +1,193 @@
+{
+  "entries": [
+    {
+      "canonicalProjectName": "Otomasi Pengecekan Anomali Pelimpahan MPN To SORT",
+      "aliases": [
+        "Proses Otomasi Pengecekan Data Anomali MPN",
+        "Proses Otomasi MPN"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Screening Incoming Swift",
+      "aliases": [
+        "Otomasi Incoming Swift",
+        "Incoming Swift"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Pembentukan Nomer SID dan IFUA Transaksi Reksadana Online",
+      "aliases": [
+        "Otomasi Pembentukan SID dan IFUA Reksadana S-Invest",
+        "Pembentukan SID & IFUA Reksadana S-Invest"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Rekonsiliasi Harga Emas NOS",
+      "aliases": [
+        "Otomasi Rekonsiliasi Harga Emas",
+        "Rekonsiliasi Harga Emas",
+        "Otomasi Rekonsiliasi Harga Emas Nos"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Distribusi Kupon Sukuk via Medallion",
+      "aliases": [
+        "Otomasi Distribusi Kupon Sukuk via Medallion - RBS",
+        "Distribusi Kupon Sukuk via Medallion - RBS"
+      ]
+    },
+    {
+      "canonicalProjectName": "BI-FAST Balance Reporting & Transaction Sampling Automation",
+      "aliases": [
+        "Otomasi Pelaporan saldo BI Fast dan Uji petik transaksi BI Fast"
+      ]
+    },
+    {
+      "canonicalProjectName": "Automated BPI Makara Reconciliation Inquiry & Suspect Flagging",
+      "aliases": [
+        "Inquiry transaksi rekon unmatch BPI Makara ke Web Makara dan flagging suspect secara otomatis"
+      ]
+    },
+    {
+      "canonicalProjectName": "QRIS AJ Report TXT-to-Excel Conversion Automation",
+      "aliases": [
+        "Otomasi convert report QRIS AJ",
+        "Convert report QRIS AJ"
+      ]
+    },
+    {
+      "canonicalProjectName": "Automated VISA Clearing Report Retrieval & Transformation",
+      "aliases": [
+        "Otomasi convert report VISA"
+      ]
+    },
+    {
+      "canonicalProjectName": "GPN TXT-to-Excel Conversion Automation",
+      "aliases": [
+        "Otomasi convert report GPN",
+        "Convert report GPN"
+      ]
+    },
+    {
+      "canonicalProjectName": "Convert Report Hasanah Card",
+      "aliases": [
+        "Otomasi convert report Hasanah Card",
+        "Convert report Hasanah Card"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Rekonsiliasi Transaksi EMAS",
+      "aliases": [
+        "Otomasi Rekonsiliasi Transaksi EMAS (Beli Emas, Jual Emas, dan Cetak Emas)"
+      ]
+    },
+    {
+      "canonicalProjectName": "Pelaksanaan Otomasi Roya Elektronik",
+      "aliases": [
+        "Otomasi Pelaksanaan Roya Elektronik"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Export MT700 Generated Automation (SWIFT Export to Modul R24)",
+      "aliases": [
+        "Export MT700"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Settlement Western Union",
+      "aliases": [
+        "Settlement WU"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Pendaftaran Company  Backoffice NCMS",
+      "aliases": [
+        "Pendaftaran Company Back Office NCMS"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi upload Berkas OCR NCMS",
+      "aliases": [
+        "Upload Berkas OCR NCMS"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Registrasi User Backoffice NCMS",
+      "aliases": [
+        "Registrasi User Backoffice NCMS"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Settlement Collection Sinarmas",
+      "aliases": [
+        "Settlement Collection Sinarmas"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Input Kurs BI Closing",
+      "aliases": [
+        "Input Kurs BI Closing"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Deklarasi Asuransi Uang",
+      "aliases": [
+        "Deklarasi Asuransi Uang"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Open & Close Teller",
+      "aliases": [
+        "Open & Close Teller"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Buka Tutup Layanan SKN RTGS",
+      "aliases": [
+        "Buka Tutup Layanan SKN RTGS"
+      ]
+    },
+    {
+      "canonicalProjectName": "Proses Otomasi Incoming SKN Kredit",
+      "aliases": [
+        "Incoming SKN Kredit"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Distribusi Kupon Sukuk via Magic",
+      "aliases": [
+        "Distribusi Kupon Sukuk via Magic"
+      ]
+    },
+    {
+      "canonicalProjectName": "Proses Otomasi SKN Debet",
+      "aliases": [
+        "SKN Debet"
+      ]
+    },
+    {
+      "canonicalProjectName": "Proses Otomasi Monitoring Kas",
+      "aliases": [
+        "Monitoring Kas"
+      ]
+    },
+    {
+      "canonicalProjectName": "Otomasi Pendaftaran biller BPI BSI Pembayaran Institusi",
+      "aliases": [
+        "Pendaftaran biller BPI BSI Pembayaran Institusi"
+      ]
+    },
+    {
+      "canonicalProjectName": "Insert memo update progress pick up kartu Hasanah Card ke Asccend (menu FAMO)",
+      "aliases": [
+        "Insert update progress pick up kartu Hasanah Card ke Asccend"
+      ]
+    },
+    {
+      "canonicalProjectName": "Insert memo update progress delivery Hasanah Card ke Asccend (menu FAMO)",
+      "aliases": [
+        "Insert memo update progress delivery Hasanah Card ke Asccend"
+      ]
+    }
+  ]
+}

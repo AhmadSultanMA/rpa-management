@@ -1,0 +1,344 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { connection } from "next/server";
+import {
+  AlertTriangleIcon,
+  ArrowRightIcon,
+  BotIcon,
+  CalendarClockIcon,
+  CheckCircle2Icon,
+  FolderKanbanIcon,
+  ShieldAlertIcon,
+} from "lucide-react";
+import { WorkloadChart } from "@/components/dashboard/workload-chart";
+import {
+  LicenseHealthBadge,
+  LifecycleBadge,
+} from "@/components/status-badge";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { parseGlobalFilters } from "@/lib/filters";
+import { getDashboardData } from "@/server/services/queries";
+
+async function DashboardContent({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  await connection();
+  const filters = parseGlobalFilters(await searchParams);
+  const data = await getDashboardData(filters);
+  const { kpis } = data;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Executive Dashboard</h1>
+          <p className="text-xs text-muted-foreground">
+            Real-time portfolio health across Master Projects, PIC Workload, Bot Operations &amp; Licenses
+          </p>
+        </div>
+        {kpis.unregisteredProjects > 0 && (
+          <Link
+            href="/projects"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+          >
+            <AlertTriangleIcon className="size-3.5" />
+            {kpis.unregisteredProjects} Unregistered To-Do / Timeline Projects — Review in Master Projects
+          </Link>
+        )}
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center justify-between text-xs">
+              <span>Portfolio Projects</span>
+              <FolderKanbanIcon className="size-4 text-blue-500" />
+            </CardDescription>
+            <CardTitle className="text-2xl font-bold">{kpis.activeProjects}</CardTitle>
+          </CardHeader>
+          <CardContent className="text-xs text-muted-foreground">
+            <span className="font-medium text-emerald-600 dark:text-emerald-400">
+              {kpis.liveProjects} Live
+            </span>{" "}
+            out of {kpis.totalProjects} total tracked projects
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center justify-between text-xs">
+              <span>PIC Task Completion</span>
+              <CheckCircle2Icon className="size-4 text-emerald-500" />
+            </CardDescription>
+            <CardTitle className="text-2xl font-bold">{kpis.taskCompletionRate}%</CardTitle>
+          </CardHeader>
+          <CardContent className="text-xs text-muted-foreground">
+            {kpis.doneTasks} completed of {kpis.totalTasks} assigned PIC tasks
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center justify-between text-xs">
+              <span>Production Robots</span>
+              <BotIcon className="size-4 text-emerald-500" />
+            </CardDescription>
+            <CardTitle className="text-2xl font-bold">
+              {kpis.activeRobots}{" "}
+              <span className="text-sm font-normal text-muted-foreground">
+                / {kpis.totalRobots}
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-xs">
+            {kpis.liveCollisionCount > 0 ? (
+              <Link
+                href="/robots"
+                className="font-medium text-rose-600 hover:underline dark:text-rose-400"
+              >
+                {kpis.liveCollisionCount} Live schedule collisions ({kpis.whatIfCollisionCount} incl. planned)
+              </Link>
+            ) : (
+              <span className="text-emerald-600 dark:text-emerald-400">
+                Zero active schedule collisions
+              </span>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center justify-between text-xs">
+              <span>License &amp; Sync Alerts</span>
+              <ShieldAlertIcon className="size-4 text-rose-500" />
+            </CardDescription>
+            <CardTitle className="text-2xl font-bold text-rose-600 dark:text-rose-400">
+              {kpis.licenseAlertCount}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-xs text-muted-foreground">
+            {kpis.unknownLicensesCount} UiPath dates unset • {kpis.pendingConflicts} sync conflicts
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Workload Chart + Lifecycle Summary */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">
+              PIC Workload Distribution
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Active, High/Critical priority, and Completed tasks per assigned developer
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <WorkloadChart data={data.workloadByPic} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">
+              Projects by Lifecycle Stage
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Distribution across SDLC &amp; operational stages
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {data.lifecycleBreakdown.map((row) => (
+              <div
+                key={row.status}
+                className="flex items-center justify-between gap-2 text-xs"
+              >
+                <LifecycleBadge status={row.status} />
+                <div className="flex items-center gap-2">
+                  <div className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-primary"
+                      style={{
+                        width: `${Math.min(100, Math.round((row.count / Math.max(kpis.totalProjects, 1)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  <span className="w-6 text-right font-semibold tabular-nums">
+                    {row.count}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Alerts Grid: Live Bot Collisions, Overdue Tasks, Expiring/Expired Licenses */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <div>
+              <CardTitle className="text-sm font-semibold">
+                Bot Schedule Collisions ({data.liveCollisions.length})
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Active jobs overlapping on the same server IP (+5m buffer)
+              </CardDescription>
+            </div>
+            <Link
+              href="/robots"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              Manage <ArrowRightIcon className="size-3" />
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {data.liveCollisions.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No live collisions detected.</p>
+            ) : (
+              data.liveCollisions.map((c, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-2.5 text-xs"
+                >
+                  <div className="font-semibold text-rose-700 dark:text-rose-300">
+                    {c.serverIp} ({c.serverHostname ?? "Server"})
+                  </div>
+                  <div className="mt-0.5 text-muted-foreground">{c.summary}</div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <div>
+              <CardTitle className="text-sm font-semibold">
+                Overdue &amp; Upcoming Schedule
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Tasks past target date or approaching Go-Live
+              </CardDescription>
+            </div>
+            <Link
+              href="/tasks"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              Tasks <ArrowRightIcon className="size-3" />
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {data.overdueTasks.length === 0 && data.upcomingGoLive.length === 0 ? (
+              <p className="text-xs text-muted-foreground">All active schedules on track.</p>
+            ) : (
+              <>
+                {data.overdueTasks.slice(0, 6).map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-start justify-between gap-2 rounded-lg border bg-muted/20 p-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">{t.taskTitle}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {t.picName} • Due {t.dueDate}
+                        {t.isRebaselined ? " • Re-baselined" : ""}
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                      -{t.daysOverdue}d
+                    </span>
+                  </div>
+                ))}
+                {data.upcomingGoLive.slice(0, 3).map((g) => (
+                  <div
+                    key={g.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/5 p-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">{g.projectName}</div>
+                      <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                        <CalendarClockIcon className="size-3" /> Target {g.targetDate}
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-[11px] font-semibold">
+                      {g.daysDelta >= 0 ? `H-${g.daysDelta}` : `${g.daysDelta}d`}
+                    </span>
+                  </div>
+                ))}
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <div>
+              <CardTitle className="text-sm font-semibold">
+                License Expiration Watch
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Expired M365 &amp; H-30 warnings ({kpis.unknownLicensesCount} UiPath dates unset)
+              </CardDescription>
+            </div>
+            <Link
+              href="/infrastructure"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              Infra <ArrowRightIcon className="size-3" />
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {data.licenseAlerts.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No expiring licenses.</p>
+            ) : (
+              data.licenseAlerts.slice(0, 6).map((l) => (
+                <div
+                  key={l.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border p-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">
+                      {l.vendor} — {l.hostname}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {l.ipAddress} • Exp: {l.expiryDate ?? "Unset"}
+                    </div>
+                  </div>
+                  <LicenseHealthBadge status={l.status} />
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+export default function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <div className="py-12 text-center text-xs text-muted-foreground">
+          Loading Executive Dashboard...
+        </div>
+      }
+    >
+      <DashboardContent searchParams={searchParams} />
+    </Suspense>
+  );
+}

@@ -1,0 +1,353 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { PhaseType } from "@prisma/client";
+import { PlusIcon, SaveIcon, XIcon } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { PHASE_LABELS } from "@/lib/tokens";
+import {
+  addPicAliasAction,
+  addProjectAliasAction,
+  deletePicAliasAction,
+  deleteProjectAliasAction,
+  updateCapacityTiersAction,
+  updatePhaseWeightsAction,
+} from "@/server/actions/sync-actions";
+import type { CapacityTier } from "@/server/domain/capacity-guard/capacity";
+
+export function SettingsWorkspace({
+  initialWeights,
+  initialTiers,
+  pics,
+  projectsWithAliases,
+}: {
+  initialWeights: Record<PhaseType, number>;
+  initialTiers: CapacityTier[];
+  pics: Array<{
+    id: string;
+    fullName: string;
+    team: string;
+    aliases: Array<{ id: string; alias: string }>;
+  }>;
+  projectsWithAliases: Array<{
+    id: string;
+    projectCode: string;
+    projectName: string;
+    aliases: Array<{ id: string; alias: string }>;
+  }>;
+}) {
+  const [weights, setWeights] = useState(initialWeights);
+  const [tiers, setTiers] = useState(initialTiers);
+  const [selectedPicId, setSelectedPicId] = useState(pics[0]?.id ?? "");
+  const [newPicAlias, setNewPicAlias] = useState("");
+  const [selectedProjId, setSelectedProjId] = useState(
+    projectsWithAliases[0]?.id ?? "",
+  );
+  const [newProjAlias, setNewProjAlias] = useState("");
+  const [isPending, startTransition] = useTransition();
+
+  const totalWeight = Object.values(weights).reduce((s, n) => s + Number(n || 0), 0);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">
+          Governance Settings &amp; Entity Alias Dictionaries
+        </h1>
+        <p className="text-xs text-muted-foreground">
+          Configure SDLC phase roll-up weights, server RAM capacity tiers, and canonical PIC / Project alias resolution
+        </p>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* Phase Weights (Decision #5) */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">
+              SDLC Phase Progress Weights (Total: {totalWeight}%)
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Default: DEV 40% • TMP 5% • SIT &amp; UAT 30% • RCB 15% • Go-Live 10% (auto-normalized when TMP is not applicable)
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs">
+            {(Object.keys(PHASE_LABELS) as PhaseType[]).map((ph) => (
+              <div key={ph} className="flex items-center justify-between gap-3">
+                <span className="font-medium">{PHASE_LABELS[ph]}</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={weights[ph]}
+                  onChange={(e) =>
+                    setWeights((prev) => ({
+                      ...prev,
+                      [ph]: Number(e.target.value),
+                    }))
+                  }
+                  className="h-8 w-24 text-right text-xs"
+                />
+              </div>
+            ))}
+            <Button
+              size="sm"
+              disabled={isPending}
+              onClick={() => {
+                startTransition(async () => {
+                  const res = await updatePhaseWeightsAction(weights);
+                  if (!res.ok) toast.error(res.error ?? "Failed to save weights");
+                  else toast.success("Phase weights saved");
+                });
+              }}
+            >
+              <SaveIcon className="size-3.5" /> Save Phase Weights
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* Server RAM Capacity Tiers (Decision #4) */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">
+              Server RAM Capacity Guard Tiers
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Maximum scheduled active bot jobs per day allowed by server RAM size
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2.5 text-xs">
+            {tiers.map((tier, idx) => (
+              <div
+                key={idx}
+                className="flex items-center justify-between gap-2 rounded border p-2"
+              >
+                <span className="font-medium">
+                  {tier.maxRamGb === null
+                    ? "Above highest tier (>24 GB)"
+                    : `RAM ≤ ${tier.maxRamGb} GB`}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-muted-foreground">Max jobs/day:</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={tier.maxActiveJobsPerDay}
+                    onChange={(e) =>
+                      setTiers((prev) =>
+                        prev.map((t, i) =>
+                          i === idx
+                            ? { ...t, maxActiveJobsPerDay: Number(e.target.value) }
+                            : t,
+                        ),
+                      )
+                    }
+                    className="h-7 w-20 text-right text-xs"
+                  />
+                </div>
+              </div>
+            ))}
+            <Button
+              size="sm"
+              disabled={isPending}
+              onClick={() => {
+                startTransition(async () => {
+                  const res = await updateCapacityTiersAction(tiers);
+                  if (!res.ok) toast.error(res.error ?? "Failed to save tiers");
+                  else toast.success("Capacity tiers updated");
+                });
+              }}
+            >
+              <SaveIcon className="size-3.5" /> Save Capacity Tiers
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Alias Dictionaries */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">
+              PIC Alias Dictionary ({pics.length} Canonical PICs)
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Maps shorthand/typo names across sheets (e.g. &quot;Andhin&quot;, &quot;Pak Untung&quot;, &quot;Faiq&quot;) to canonical PIC records
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newPicAlias.trim()) return;
+                startTransition(async () => {
+                  const res = await addPicAliasAction(selectedPicId, newPicAlias);
+                  if (!res.ok) toast.error(res.error ?? "Could not add alias");
+                  else {
+                    setNewPicAlias("");
+                    toast.success("PIC alias added");
+                  }
+                });
+              }}
+              className="flex gap-2"
+            >
+              <select
+                value={selectedPicId}
+                onChange={(e) => setSelectedPicId(e.target.value)}
+                className="h-8 rounded-lg border bg-background px-2 text-xs"
+              >
+                {pics.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.fullName}
+                  </option>
+                ))}
+              </select>
+              <Input
+                value={newPicAlias}
+                onChange={(e) => setNewPicAlias(e.target.value)}
+                placeholder="New alias / nickname..."
+                className="h-8 flex-1 text-xs"
+              />
+              <Button type="submit" size="sm" disabled={isPending}>
+                <PlusIcon className="size-3.5" /> Add
+              </Button>
+            </form>
+
+            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+              {pics.map((p) => (
+                <div key={p.id} className="rounded-lg border p-2">
+                  <div className="font-semibold">
+                    {p.fullName}{" "}
+                    <span className="font-normal text-muted-foreground">
+                      ({p.team})
+                    </span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {p.aliases.map((a) => (
+                      <span
+                        key={a.id}
+                        className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]"
+                      >
+                        {a.alias}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            startTransition(async () => {
+                              await deletePicAliasAction(a.id);
+                            });
+                          }}
+                          aria-label={`Remove alias ${a.alias}`}
+                          className="hover:text-rose-600"
+                        >
+                          <XIcon className="size-2.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">
+              Project Alias Dictionary
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Resolves naming variations between Manage RPA, To Do List RPA &amp; Ongoing Timeline
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newProjAlias.trim()) return;
+                startTransition(async () => {
+                  const res = await addProjectAliasAction(
+                    selectedProjId,
+                    newProjAlias,
+                  );
+                  if (!res.ok) toast.error(res.error ?? "Could not add alias");
+                  else {
+                    setNewProjAlias("");
+                    toast.success("Project alias added");
+                  }
+                });
+              }}
+              className="flex gap-2"
+            >
+              <select
+                value={selectedProjId}
+                onChange={(e) => setSelectedProjId(e.target.value)}
+                className="h-8 max-w-52 rounded-lg border bg-background px-2 text-xs"
+              >
+                {projectsWithAliases.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.projectCode} — {p.projectName}
+                  </option>
+                ))}
+              </select>
+              <Input
+                value={newProjAlias}
+                onChange={(e) => setNewProjAlias(e.target.value)}
+                placeholder="Alternate sheet title..."
+                className="h-8 flex-1 text-xs"
+              />
+              <Button type="submit" size="sm" disabled={isPending}>
+                <PlusIcon className="size-3.5" /> Add
+              </Button>
+            </form>
+
+            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+              {projectsWithAliases
+                .filter((p) => p.aliases.length > 0)
+                .map((p) => (
+                  <div key={p.id} className="rounded-lg border p-2">
+                    <div className="font-medium">
+                      <span className="font-mono text-muted-foreground">
+                        {p.projectCode}
+                      </span>{" "}
+                      {p.projectName}
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {p.aliases.map((a) => (
+                        <span
+                          key={a.id}
+                          className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]"
+                        >
+                          {a.alias}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              startTransition(async () => {
+                                await deleteProjectAliasAction(a.id);
+                              });
+                            }}
+                            aria-label={`Remove alias ${a.alias}`}
+                            className="hover:text-rose-600"
+                          >
+                            <XIcon className="size-2.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

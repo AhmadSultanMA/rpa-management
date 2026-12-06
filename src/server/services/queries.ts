@@ -1,0 +1,679 @@
+import {
+  BotStatus,
+  ConflictState,
+  LifecycleStatus,
+  NodeStatus,
+  Prisma,
+  TaskStatus,
+} from "@prisma/client";
+import { GlobalFilters } from "@/lib/filters";
+import { prisma } from "@/lib/prisma";
+import {
+  CapacityTier,
+  DEFAULT_CAPACITY_TIERS,
+  evaluateServerCapacity,
+} from "../domain/capacity-guard/capacity";
+import {
+  detectScheduleCollisions,
+  effectiveRunSlots,
+  SchedulableRobot,
+} from "../domain/capacity-guard/collision";
+import { evaluateLicenseExpiry } from "../domain/capacity-guard/license";
+import {
+  DEFAULT_PHASE_WEIGHTS,
+} from "../domain/sync-reconciler/rollup";
+import { computePicDailyWorkload } from "../domain/sync-reconciler/workload";
+import { daysBetween, todayUtc, toIsoDate } from "../excel/normalize/dates";
+import { DayCode } from "../excel/normalize/schedule";
+import { getActivePicId } from "./active-pic";
+
+export async function getAppShellData() {
+  const [pics, projects, pendingConflicts, activePicId] = await Promise.all([
+    prisma.pic.findMany({
+      where: { isActive: true },
+      orderBy: { fullName: "asc" },
+      select: { id: true, fullName: true, role: true, team: true },
+    }),
+    prisma.project.findMany({
+      orderBy: [{ isUnregistered: "asc" }, { projectCode: "asc" }],
+      select: {
+        id: true,
+        projectCode: true,
+        projectName: true,
+        businessUnit: true,
+        lifecycleStatus: true,
+      },
+    }),
+    prisma.conflictReview.count({ where: { state: ConflictState.PENDING } }),
+    getActivePicId(),
+  ]);
+
+  const units = Array.from(
+    new Set(projects.map((p) => p.businessUnit).filter((u): u is string => !!u)),
+  ).sort();
+
+  return {
+    pics,
+    projects,
+    units,
+    pendingConflicts,
+    activePicId: activePicId ?? pics[0]?.id ?? null,
+  };
+}
+
+function buildProjectWhere(filters: GlobalFilters): Prisma.ProjectWhereInput {
+  const where: Prisma.ProjectWhereInput = {};
+  if (filters.project) where.id = filters.project;
+  if (filters.status) where.lifecycleStatus = filters.status;
+  if (filters.unit) where.businessUnit = filters.unit;
+  if (filters.pic) {
+    where.OR = [
+      { leadPicId: filters.pic },
+      { tasks: { some: { picId: filters.pic } } },
+    ];
+  }
+  if (filters.env) {
+    where.robots = { some: { server: { environment: filters.env } } };
+  }
+  if (filters.q) {
+    where.AND = [
+      {
+        OR: [
+          { projectName: { contains: filters.q } },
+          { projectCode: { contains: filters.q } },
+          { projectRefCode: { contains: filters.q } },
+          { businessUnit: { contains: filters.q } },
+        ],
+      },
+    ];
+  }
+  return where;
+}
+
+function toSchedulable(
+  r: {
+    id: string;
+    robotName: string;
+    serverId: string | null;
+    operationalStatus: BotStatus;
+    scheduleFrequency: SchedulableRobot["scheduleFrequency"];
+    activeDays: Prisma.JsonValue;
+    monthDays: Prisma.JsonValue;
+    intervalMinutes: number | null;
+    windowStartMin: number | null;
+    windowEndMin: number | null;
+    durationMinutes: number;
+    server: { ipAddress: string; hostname: string } | null;
+    runSlots: Array<{ startMinute: number }>;
+  },
+): SchedulableRobot {
+  return {
+    id: r.id,
+    robotName: r.robotName,
+    serverId: r.serverId,
+    serverIp: r.server?.ipAddress ?? null,
+    serverHostname: r.server?.hostname ?? null,
+    operationalStatus: r.operationalStatus,
+    scheduleFrequency: r.scheduleFrequency,
+    activeDays: Array.isArray(r.activeDays)
+      ? (r.activeDays as DayCode[])
+      : ["ALL"],
+    monthDays: Array.isArray(r.monthDays) ? (r.monthDays as number[]) : null,
+    intervalMinutes: r.intervalMinutes,
+    windowStartMin: r.windowStartMin,
+    windowEndMin: r.windowEndMin,
+    durationMinutes: r.durationMinutes,
+    runSlots: r.runSlots.map((s) => s.startMinute).sort((a, b) => a - b),
+  };
+}
+
+export async function getDashboardData(filters: GlobalFilters) {
+  const today = todayUtc();
+  const projectWhere = buildProjectWhere(filters);
+
+  const [projects, tasks, robotsRaw, licenses, pics, pendingConflicts] =
+    await Promise.all([
+      prisma.project.findMany({
+        where: projectWhere,
+        include: { leadPic: true },
+        orderBy: { updatedAt: "desc" },
+      }),
+      prisma.toDoTask.findMany({
+        where: {
+          ...(filters.project ? { projectId: filters.project } : {}),
+          ...(filters.pic ? { picId: filters.pic } : {}),
+          ...(filters.status ? { project: { lifecycleStatus: filters.status } } : {}),
+        },
+        include: { pic: true, project: true },
+      }),
+      prisma.robot.findMany({
+        where: {
+          ...(filters.project ? { projectId: filters.project } : {}),
+          ...(filters.env ? { server: { environment: filters.env } } : {}),
+        },
+        include: { server: true, runSlots: true, project: true },
+      }),
+      prisma.license.findMany({
+        where: filters.env ? { server: { environment: filters.env } } : undefined,
+        include: { server: true },
+      }),
+      prisma.pic.findMany({ where: { isActive: true }, orderBy: { fullName: "asc" } }),
+      prisma.conflictReview.count({ where: { state: ConflictState.PENDING } }),
+    ]);
+
+  const activeProjects = projects.filter(
+    (p) =>
+      p.lifecycleStatus !== LifecycleStatus.RETIRED &&
+      p.lifecycleStatus !== LifecycleStatus.NOT_STARTED,
+  );
+  const liveProjects = projects.filter((p) => p.lifecycleStatus === LifecycleStatus.LIVE);
+
+  const doneTasks = tasks.filter(
+    (t) => t.status === TaskStatus.DONE || t.progressPct >= 100,
+  );
+  const taskCompletionRate =
+    tasks.length > 0 ? Math.round((doneTasks.length / tasks.length) * 100) : 0;
+
+  const schedulable = robotsRaw.map(toSchedulable);
+  const liveCollisions = detectScheduleCollisions(schedulable, "LIVE");
+  const whatIfCollisions = detectScheduleCollisions(schedulable, "WHAT_IF");
+
+  const evaluatedLicenses = licenses.map((l) => ({
+    ...l,
+    eval: evaluateLicenseExpiry(l.expiryDate, today),
+  }));
+  const licenseAlerts = evaluatedLicenses.filter(
+    (l) =>
+      l.eval.status === "Expired" ||
+      l.eval.status === "Critical (H-7)" ||
+      l.eval.status === "Warning (H-30)",
+  );
+  const unknownLicensesCount = evaluatedLicenses.filter(
+    (l) => l.eval.status === "Unknown",
+  ).length;
+
+  // Workload distribution per developer PIC
+  const workloadByPic = pics
+    .map((pic) => {
+      const picTasks = tasks.filter((t) => t.picId === pic.id);
+      const active = picTasks.filter((t) => t.status !== TaskStatus.DONE);
+      const highCrit = active.filter(
+        (t) => t.priority === "HIGH" || t.priority === "CRITICAL",
+      );
+      const done = picTasks.filter((t) => t.status === TaskStatus.DONE);
+      return {
+        picId: pic.id,
+        name: pic.fullName.split(" ").slice(0, 2).join(" "),
+        fullName: pic.fullName,
+        team: pic.team,
+        activeCount: active.length,
+        highPriorityCount: highCrit.length,
+        doneCount: done.length,
+        totalCount: picTasks.length,
+      };
+    })
+    .filter((w) => w.totalCount > 0)
+    .sort((a, b) => b.activeCount - a.activeCount || b.totalCount - a.totalCount);
+
+  // Lifecycle breakdown chart
+  const statusCounts = new Map<string, number>();
+  for (const p of projects) {
+    statusCounts.set(p.lifecycleStatus, (statusCounts.get(p.lifecycleStatus) ?? 0) + 1);
+  }
+  const lifecycleBreakdown = Array.from(statusCounts.entries()).map(
+    ([status, count]) => ({ status: status as LifecycleStatus, count }),
+  );
+
+  // Upcoming Go-Live (within next 30 days) or overdue active items
+  const upcomingGoLive = projects
+    .filter((p) => {
+      if (
+        p.lifecycleStatus === LifecycleStatus.LIVE ||
+        p.lifecycleStatus === LifecycleStatus.RETIRED
+      ) {
+        return false;
+      }
+      if (!p.targetGoLiveDate) return false;
+      const d = daysBetween(today, p.targetGoLiveDate);
+      return d >= -30 && d <= 30;
+    })
+    .map((p) => ({
+      id: p.id,
+      projectCode: p.projectCode,
+      projectName: p.projectName,
+      lifecycleStatus: p.lifecycleStatus,
+      targetDate: toIsoDate(p.targetGoLiveDate)!,
+      daysDelta: daysBetween(today, p.targetGoLiveDate!),
+      leadName: p.leadPic?.fullName ?? "Unassigned",
+    }))
+    .sort((a, b) => a.daysDelta - b.daysDelta);
+
+  const overdueTasks = tasks
+    .filter(
+      (t) =>
+        t.status !== TaskStatus.DONE &&
+        t.dueDate !== null &&
+        t.dueDate.getTime() < today.getTime(),
+    )
+    .map((t) => ({
+      id: t.id,
+      taskTitle: t.taskTitle,
+      projectName: t.project.projectName,
+      picName: t.pic?.fullName ?? "Unassigned",
+      dueDate: toIsoDate(t.dueDate)!,
+      daysOverdue: Math.abs(daysBetween(today, t.dueDate!)),
+      isRebaselined: t.isRebaselined,
+    }))
+    .sort((a, b) => b.daysOverdue - a.daysOverdue);
+
+  return {
+    kpis: {
+      totalProjects: projects.length,
+      activeProjects: activeProjects.length,
+      liveProjects: liveProjects.length,
+      unregisteredProjects: projects.filter((p) => p.isUnregistered).length,
+      totalTasks: tasks.length,
+      doneTasks: doneTasks.length,
+      taskCompletionRate,
+      activeRobots: robotsRaw.filter((r) => r.operationalStatus === BotStatus.ACTIVE).length,
+      totalRobots: robotsRaw.length,
+      liveCollisionCount: liveCollisions.length,
+      whatIfCollisionCount: whatIfCollisions.length,
+      licenseAlertCount: licenseAlerts.length,
+      unknownLicensesCount,
+      pendingConflicts,
+    },
+    workloadByPic,
+    lifecycleBreakdown,
+    liveCollisions,
+    upcomingGoLive: upcomingGoLive.slice(0, 8),
+    overdueTasks: overdueTasks.slice(0, 10),
+    licenseAlerts: licenseAlerts.slice(0, 10).map((l) => ({
+      id: l.id,
+      licenseCode: l.licenseCode,
+      vendor: l.vendor,
+      licenseType: l.licenseType,
+      hostname: l.server?.hostname ?? l.targetHost ?? "-",
+      ipAddress: l.server?.ipAddress ?? l.targetIp ?? "-",
+      expiryDate: toIsoDate(l.expiryDate),
+      status: l.eval.status,
+      daysRemaining: l.eval.daysRemaining,
+    })),
+  };
+}
+
+export async function getProjectsData(filters: GlobalFilters) {
+  const where = buildProjectWhere(filters);
+  const [projects, pics, activeServers] = await Promise.all([
+    prisma.project.findMany({
+      where,
+      include: {
+        leadPic: true,
+        timelines: { orderBy: { phase: "asc" } },
+        tasks: {
+          include: { pic: true, baselinePic: true },
+          orderBy: [{ startDate: "asc" }, { taskTitle: "asc" }],
+        },
+        robots: {
+          include: { server: true, license: true, runSlots: true },
+        },
+        aliases: true,
+      },
+      orderBy: [{ isUnregistered: "asc" }, { projectCode: "asc" }],
+    }),
+    prisma.pic.findMany({ where: { isActive: true }, orderBy: { fullName: "asc" } }),
+    prisma.serverNode.findMany({
+      where: { status: NodeStatus.ACTIVE },
+      orderBy: { displayName: "asc" },
+    }),
+  ]);
+
+  return { projects, pics, activeServers };
+}
+
+export async function getTasksData(filters: GlobalFilters) {
+  const where: Prisma.ToDoTaskWhereInput = {};
+  if (filters.project) where.projectId = filters.project;
+  if (filters.pic) where.picId = filters.pic;
+  if (filters.status) where.project = { lifecycleStatus: filters.status };
+  if (filters.unit) where.project = { ...(where.project as object), businessUnit: filters.unit };
+  if (filters.q) {
+    where.OR = [
+      { taskTitle: { contains: filters.q } },
+      { lastActivity: { contains: filters.q } },
+      { project: { projectName: { contains: filters.q } } },
+    ];
+  }
+
+  const [tasks, projects, pics] = await Promise.all([
+    prisma.toDoTask.findMany({
+      where,
+      include: {
+        project: { select: { id: true, projectCode: true, projectName: true, lifecycleStatus: true, businessUnit: true } },
+        pic: { select: { id: true, fullName: true, team: true } },
+        baselinePic: { select: { id: true, fullName: true } },
+      },
+      orderBy: [{ startDate: "asc" }, { createdAt: "asc" }],
+    }),
+    prisma.project.findMany({
+      orderBy: { projectName: "asc" },
+      select: { id: true, projectCode: true, projectName: true, lifecycleStatus: true },
+    }),
+    prisma.pic.findMany({
+      where: { isActive: true },
+      orderBy: { fullName: "asc" },
+      select: { id: true, fullName: true, team: true, role: true },
+    }),
+  ]);
+
+  return { tasks, projects, pics };
+}
+
+export async function getTimelineData(filters: GlobalFilters) {
+  const today = todayUtc();
+  const tasksWhere: Prisma.ToDoTaskWhereInput = {};
+  if (filters.project) tasksWhere.projectId = filters.project;
+  if (filters.pic) tasksWhere.picId = filters.pic;
+  if (filters.status) tasksWhere.project = { lifecycleStatus: filters.status };
+  if (filters.q) tasksWhere.taskTitle = { contains: filters.q };
+
+  const [tasks, pics] = await Promise.all([
+    prisma.toDoTask.findMany({
+      where: tasksWhere,
+      include: {
+        project: { select: { id: true, projectCode: true, projectName: true, lifecycleStatus: true } },
+        pic: { select: { id: true, fullName: true, team: true } },
+        baselinePic: { select: { id: true, fullName: true } },
+      },
+      orderBy: [{ startDate: "asc" }, { dueDate: "asc" }],
+    }),
+    prisma.pic.findMany({
+      where: {
+        isActive: true,
+        ...(filters.pic ? { id: filters.pic } : {}),
+      },
+      orderBy: { fullName: "asc" },
+    }),
+  ]);
+
+  // Determine overall date window from tasks (default Jul 1 – Dec 31 2026)
+  const validStarts = tasks.map((t) => t.startDate).filter((d): d is Date => !!d);
+  const validEnds = tasks.map((t) => t.dueDate ?? t.startDate).filter((d): d is Date => !!d);
+  const rangeStart =
+    validStarts.length > 0
+      ? new Date(Math.min(...validStarts.map((d) => d.getTime())))
+      : new Date(Date.UTC(2026, 6, 1));
+  const rangeEnd =
+    validEnds.length > 0
+      ? new Date(Math.max(...validEnds.map((d) => d.getTime())))
+      : new Date(Date.UTC(2026, 11, 31));
+
+  const workloadInput = tasks
+    .filter((t) => !!t.picId)
+    .map((t) => ({
+      id: t.id,
+      picId: t.picId!,
+      startDate: t.startDate,
+      dueDate: t.dueDate,
+      priority: t.priority,
+      status: t.status,
+    }));
+
+  const lanes = pics
+    .map((pic) => {
+      const picTasks = tasks.filter((t) => t.picId === pic.id);
+      if (picTasks.length === 0) return null;
+      const daily = computePicDailyWorkload(workloadInput, pic.id, rangeStart, rangeEnd);
+      const overloadDays = daily.filter((d) => d.level === "Overload").length;
+      const highLoadDays = daily.filter((d) => d.level === "High Load").length;
+      const peakLoad = daily.reduce((m, d) => Math.max(m, d.activeCount), 0);
+
+      return {
+        picId: pic.id,
+        fullName: pic.fullName,
+        team: pic.team,
+        peakLoad,
+        overloadDays,
+        highLoadDays,
+        worstLevel:
+          overloadDays > 0
+            ? ("Overload" as const)
+            : highLoadDays > 0
+              ? ("High Load" as const)
+              : ("Normal" as const),
+        tasks: picTasks.map((t) => {
+          const daysDelta = t.dueDate ? daysBetween(today, t.dueDate) : null;
+          let barHealth: "Completed" | "Overdue" | "Approaching" | "On Track" = "On Track";
+          if (t.status === TaskStatus.DONE || t.progressPct >= 100) barHealth = "Completed";
+          else if (daysDelta !== null && daysDelta < 0) barHealth = "Overdue";
+          else if (daysDelta !== null && daysDelta <= 7) barHealth = "Approaching";
+
+          return {
+            id: t.id,
+            taskTitle: t.taskTitle,
+            projectId: t.project.id,
+            projectCode: t.project.projectCode,
+            projectName: t.project.projectName,
+            priority: t.priority,
+            status: t.status,
+            progressPct: t.progressPct,
+            startDate: toIsoDate(t.startDate),
+            dueDate: toIsoDate(t.dueDate),
+            baselineStart: toIsoDate(t.baselineStart),
+            baselineEnd: toIsoDate(t.baselineEnd),
+            isRebaselined: t.isRebaselined,
+            scheduleWarning: t.scheduleWarning,
+            origin: t.origin,
+            barHealth,
+          };
+        }),
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  const unassignedTasks = tasks.filter((t) => !t.picId);
+
+  return {
+    rangeStart: toIsoDate(rangeStart)!,
+    rangeEnd: toIsoDate(rangeEnd)!,
+    todayIso: toIsoDate(today)!,
+    lanes,
+    unassignedTasks,
+  };
+}
+
+export async function getRobotsData(filters: GlobalFilters) {
+  const today = todayUtc();
+  const [robotsRaw, serversRaw, projects] = await Promise.all([
+    prisma.robot.findMany({
+      where: {
+        ...(filters.project ? { projectId: filters.project } : {}),
+        ...(filters.status ? { project: { lifecycleStatus: filters.status } } : {}),
+        ...(filters.env ? { server: { environment: filters.env } } : {}),
+        ...(filters.q
+          ? {
+              OR: [
+                { robotName: { contains: filters.q } },
+                { scheduleText: { contains: filters.q } },
+                { server: { hostname: { contains: filters.q } } },
+                { server: { ipAddress: { contains: filters.q } } },
+              ],
+            }
+          : {}),
+      },
+      include: {
+        project: { select: { id: true, projectCode: true, projectName: true, lifecycleStatus: true, businessUnit: true } },
+        server: true,
+        license: true,
+        runSlots: { orderBy: { startMinute: "asc" } },
+      },
+      orderBy: [{ server: { ipAddress: "asc" } }, { robotName: "asc" }],
+    }),
+    prisma.serverNode.findMany({
+      where: {
+        status: NodeStatus.ACTIVE,
+        role: { in: ["ROBOT_UNATTENDED", "ROBOT_ATTENDED"] },
+      },
+      include: { licenses: true },
+      orderBy: { displayName: "asc" },
+    }),
+    prisma.project.findMany({
+      orderBy: { projectName: "asc" },
+      select: { id: true, projectCode: true, projectName: true, lifecycleStatus: true },
+    }),
+  ]);
+
+  // All robots for accurate global collision detection across servers
+  const allRobotsForCollisions = await prisma.robot.findMany({
+    include: { server: true, runSlots: true },
+  });
+  const schedulableAll = allRobotsForCollisions.map(toSchedulable);
+  const liveCollisions = detectScheduleCollisions(schedulableAll, "LIVE");
+  const whatIfCollisions = detectScheduleCollisions(schedulableAll, "WHAT_IF");
+
+  // Eligible servers: Active AND no expired UiPath license (Skill rpa-excel-extract §3.3)
+  const eligibleServers = serversRaw.filter((srv) => {
+    const uipathLics = srv.licenses.filter((l) => l.vendor === "UiPath");
+    if (uipathLics.length === 0) return true;
+    return uipathLics.some((l) => evaluateLicenseExpiry(l.expiryDate, today).status !== "Expired");
+  });
+
+  return {
+    robots: robotsRaw,
+    eligibleServers,
+    projects,
+    liveCollisions,
+    whatIfCollisions,
+  };
+}
+
+export async function getInfrastructureData(filters: GlobalFilters) {
+  const today = todayUtc();
+  const tiersSetting = await prisma.appSetting.findUnique({ where: { key: "capacity_tiers" } });
+  const tiers = Array.isArray(tiersSetting?.value)
+    ? (tiersSetting!.value as unknown as CapacityTier[])
+    : DEFAULT_CAPACITY_TIERS;
+
+  const [serversRaw, licensesRaw, sftpEndpoints] = await Promise.all([
+    prisma.serverNode.findMany({
+      where: {
+        ...(filters.env ? { environment: filters.env } : {}),
+        ...(filters.pic ? { infraPicId: filters.pic } : {}),
+        ...(filters.q
+          ? {
+              OR: [
+                { hostname: { contains: filters.q } },
+                { ipAddress: { contains: filters.q } },
+                { displayName: { contains: filters.q } },
+              ],
+            }
+          : {}),
+      },
+      include: {
+        infraPic: true,
+        licenses: true,
+        robots: {
+          include: {
+            project: { select: { id: true, projectCode: true, projectName: true, lifecycleStatus: true } },
+            runSlots: { orderBy: { startMinute: "asc" } },
+          },
+        },
+      },
+      orderBy: [{ role: "asc" }, { displayName: "asc" }],
+    }),
+    prisma.license.findMany({
+      where: filters.env ? { server: { environment: filters.env } } : undefined,
+      include: { server: true, robots: { select: { id: true, robotName: true } } },
+      orderBy: [{ vendor: "asc" }, { licenseCode: "asc" }],
+    }),
+    prisma.sftpEndpoint.findMany({ orderBy: { host: "asc" } }),
+  ]);
+
+  const servers = serversRaw.map((srv) => {
+    const activeJobs = srv.robots.filter(
+      (r) => r.operationalStatus === BotStatus.ACTIVE || r.operationalStatus === BotStatus.PLANNED,
+    );
+    const busyMinutes = activeJobs.reduce((sum, r) => {
+      const slots = effectiveRunSlots(toSchedulable({ ...r, server: srv }));
+      const runsPerDay = Math.max(slots.length, 1);
+      return sum + runsPerDay * r.durationMinutes;
+    }, 0);
+
+    const capacity = evaluateServerCapacity(srv.ramGb, activeJobs.length, busyMinutes, tiers);
+    const evaluatedLicenses = srv.licenses.map((l) => ({
+      ...l,
+      eval: evaluateLicenseExpiry(l.expiryDate, today),
+    }));
+
+    return {
+      ...srv,
+      capacity,
+      evaluatedLicenses,
+    };
+  });
+
+  const licenses = licensesRaw.map((l) => ({
+    ...l,
+    eval: evaluateLicenseExpiry(l.expiryDate, today),
+  }));
+
+  return { servers, licenses, sftpEndpoints };
+}
+
+export async function getSyncAndSettingsData() {
+  const [batches, conflicts, auditLogs, pics, projectsWithAliases, settingsRows] =
+    await Promise.all([
+      prisma.importBatch.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+      prisma.conflictReview.findMany({
+        orderBy: [{ state: "asc" }, { createdAt: "desc" }],
+        take: 50,
+        include: { batch: { select: { fileName: true, createdAt: true } } },
+      }),
+      prisma.syncAuditLog.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 60,
+      }),
+      prisma.pic.findMany({
+        include: { aliases: { orderBy: { alias: "asc" } } },
+        orderBy: { fullName: "asc" },
+      }),
+      prisma.project.findMany({
+        orderBy: { projectCode: "asc" },
+        select: {
+          id: true,
+          projectCode: true,
+          projectName: true,
+          aliases: { orderBy: { alias: "asc" } },
+        },
+      }),
+      prisma.appSetting.findMany(),
+    ]);
+
+  const picNameById = new Map(pics.map((p) => [p.id, p.fullName]));
+  const enrichedAudits = auditLogs.map((a) => ({
+    ...a,
+    actorName: a.changedById ? (picNameById.get(a.changedById) ?? a.changedById) : "System / Excel",
+  }));
+
+  const settingsMap = new Map(settingsRows.map((r) => [r.key, r.value]));
+  const phaseWeights = {
+    ...DEFAULT_PHASE_WEIGHTS,
+    ...((settingsMap.get("phase_weights") as Record<string, number> | undefined) ?? {}),
+  };
+  const capacityTiers =
+    (settingsMap.get("capacity_tiers") as CapacityTier[] | undefined) ??
+    DEFAULT_CAPACITY_TIERS;
+
+  return {
+    batches,
+    conflicts,
+    auditLogs: enrichedAudits,
+    pics,
+    projectsWithAliases,
+    phaseWeights,
+    capacityTiers,
+  };
+}
