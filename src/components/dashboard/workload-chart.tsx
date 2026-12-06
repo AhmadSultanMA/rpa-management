@@ -22,39 +22,123 @@ export interface WorkloadChartRow {
   totalCount: number;
 }
 
+function PicAxisTick({
+  x = 0,
+  y = 0,
+  payload,
+}: {
+  x?: number;
+  y?: number;
+  payload?: { value?: string };
+}) {
+  const raw = payload?.value ?? "";
+  const words = raw.split(" ");
+  const line1 = words.slice(0, 2).join(" ");
+  const line2 = words.slice(2).join(" ");
+
+  return (
+    <g transform={`translate(${x},${y})`}>
+      {line2 ? (
+        <>
+          <text
+            x={-8}
+            y={-5}
+            textAnchor="end"
+            fontSize={12}
+            fontWeight={500}
+            fill="var(--foreground)"
+          >
+            {line1}
+          </text>
+          <text
+            x={-8}
+            y={11}
+            textAnchor="end"
+            fontSize={11}
+            fontWeight={400}
+            fill="var(--muted-foreground)"
+          >
+            {line2}
+          </text>
+        </>
+      ) : (
+        <text
+          x={-8}
+          y={4}
+          textAnchor="end"
+          fontSize={12}
+          fontWeight={500}
+          fill="var(--foreground)"
+        >
+          {line1}
+        </text>
+      )}
+    </g>
+  );
+}
+
 export function WorkloadChart({ data }: { data: WorkloadChartRow[] }) {
   if (data.length === 0) {
     return (
-      <div className="flex h-64 items-center justify-center text-xs text-muted-foreground">
+      <div className="flex h-64 items-center justify-center text-xs leading-relaxed text-muted-foreground">
         No assigned tasks match current filters.
       </div>
     );
   }
 
+  const chartHeight = Math.max(296, data.length * 46);
+
   return (
-    <div className="h-72 w-full">
+    <div style={{ height: `${chartHeight}px` }} className="w-full">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
           data={data}
           layout="vertical"
-          margin={{ top: 4, right: 16, left: 8, bottom: 4 }}
+          barCategoryGap="24%"
+          margin={{ top: 8, right: 20, left: 8, bottom: 8 }}
         >
-          <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-          <XAxis type="number" allowDecimals={false} fontSize={11} />
-          <YAxis
-            type="category"
-            dataKey="name"
-            width={118}
+          <CartesianGrid strokeDasharray="3 3" opacity={0.35} />
+          <XAxis
+            type="number"
+            allowDecimals={false}
             fontSize={11}
-            tickLine={false}
-          />
-          <Tooltip
-            contentStyle={{
-              borderRadius: "8px",
-              fontSize: "12px",
+            tick={{
+              fontFamily: "var(--font-mono)",
+              fill: "var(--muted-foreground)",
             }}
           />
-          <Legend wrapperStyle={{ fontSize: "11px" }} />
+          <YAxis
+            type="category"
+            dataKey="fullName"
+            width={154}
+            interval={0}
+            tickLine={false}
+            axisLine={false}
+            tick={<PicAxisTick />}
+          />
+          <Tooltip
+            cursor={{ fill: "var(--muted)", opacity: 0.35 }}
+            contentStyle={{
+              backgroundColor: "var(--popover)",
+              color: "var(--popover-foreground)",
+              borderColor: "var(--border)",
+              borderRadius: "10px",
+              fontSize: "12px",
+              lineHeight: "1.55",
+              boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
+            }}
+            itemStyle={{
+              fontFamily: "var(--font-mono)",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          />
+          <Legend
+            wrapperStyle={{
+              fontSize: "12px",
+              fontWeight: 500,
+              paddingTop: "8px",
+            }}
+          />
           <Bar
             dataKey="activeCount"
             name="Active Tasks"

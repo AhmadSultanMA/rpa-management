@@ -11,7 +11,7 @@ export function LifecycleChart({
 }) {
   if (data.length === 0) {
     return (
-      <div className="flex h-44 items-center justify-center text-xs text-muted-foreground">
+      <div className="flex h-44 items-center justify-center text-xs leading-relaxed text-muted-foreground">
         No projects match current filters.
       </div>
     );
@@ -41,8 +41,16 @@ export function LifecycleChart({
           </Pie>
           <Tooltip
             contentStyle={{
-              borderRadius: "8px",
+              backgroundColor: "var(--popover)",
+              color: "var(--popover-foreground)",
+              borderColor: "var(--border)",
+              borderRadius: "10px",
               fontSize: "12px",
+              lineHeight: "1.5",
+            }}
+            itemStyle={{
+              fontFamily: "var(--font-mono)",
+              fontVariantNumeric: "tabular-nums",
             }}
           />
         </PieChart>

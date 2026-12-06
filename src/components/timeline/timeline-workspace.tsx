@@ -318,10 +318,10 @@ export function TimelineWorkspace({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h1 className="text-2xl font-bold tracking-tight">
             PIC Timeline &amp; Capacity (Ongoing Timeline)
           </h1>
-          <p className="text-xs text-muted-foreground">
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             Interactive CSS-Grid + <code>@dnd-kit</code> Gantt • Drag bar to shift, drag left/right edges to resize, click for SDLC phase guard
           </p>
         </div>

@@ -42,8 +42,8 @@ async function DashboardContent({
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Executive Dashboard</h1>
-          <p className="text-xs text-muted-foreground">
+          <h1 className="text-2xl font-bold tracking-tight">Executive Dashboard</h1>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             Real-time portfolio health across Master Projects, PIC Workload, Bot Operations &amp; Licenses
           </p>
         </div>
@@ -83,49 +83,71 @@ async function DashboardContent({
               <span>Portfolio Projects</span>
               <FolderKanbanIcon className="size-4 text-blue-500" />
             </CardDescription>
-            <CardTitle className="text-2xl font-bold">{kpis.activeProjects}</CardTitle>
+            <CardTitle className="font-mono text-2xl font-bold tabular-nums tracking-tight">
+              {kpis.activeProjects}
+            </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            <span className="font-medium text-emerald-600 dark:text-emerald-400">
-              {kpis.liveProjects} Live
+          <CardContent className="text-xs leading-relaxed text-muted-foreground">
+            <span className="font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+              {kpis.liveProjects}
             </span>{" "}
-            out of {kpis.totalProjects} total tracked projects
+            Live out of{" "}
+            <span className="font-mono font-medium tabular-nums">
+              {kpis.totalProjects}
+            </span>{" "}
+            tracked projects
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between text-xs">
+            <CardDescription className="flex items-center justify-between text-xs font-medium">
               <span>PIC Task Completion</span>
               <CheckCircle2Icon className="size-4 text-emerald-500" />
             </CardDescription>
-            <CardTitle className="text-2xl font-bold">{kpis.taskCompletionRate}%</CardTitle>
+            <CardTitle className="font-mono text-2xl font-bold tabular-nums tracking-tight">
+              {kpis.taskCompletionRate}%
+            </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            {kpis.doneTasks} completed of {kpis.totalTasks} assigned PIC tasks
+          <CardContent className="text-xs leading-relaxed text-muted-foreground">
+            <span className="font-mono font-medium tabular-nums text-foreground">
+              {kpis.doneTasks}
+            </span>{" "}
+            completed of{" "}
+            <span className="font-mono font-medium tabular-nums text-foreground">
+              {kpis.totalTasks}
+            </span>{" "}
+            assigned PIC tasks
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between text-xs">
+            <CardDescription className="flex items-center justify-between text-xs font-medium">
               <span>Production Robots</span>
               <BotIcon className="size-4 text-emerald-500" />
             </CardDescription>
-            <CardTitle className="text-2xl font-bold">
+            <CardTitle className="font-mono text-2xl font-bold tabular-nums tracking-tight">
               {kpis.activeRobots}{" "}
               <span className="text-sm font-normal text-muted-foreground">
                 / {kpis.totalRobots}
               </span>
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs">
+          <CardContent className="text-xs leading-relaxed">
             {kpis.liveCollisionCount > 0 ? (
               <Link
                 href="/robots"
                 className="font-medium text-rose-600 hover:underline dark:text-rose-400"
               >
-                {kpis.liveCollisionCount} Live schedule collisions ({kpis.whatIfCollisionCount} incl. planned)
+                <span className="font-mono font-semibold tabular-nums">
+                  {kpis.liveCollisionCount}
+                </span>{" "}
+                Live collisions (
+                <span className="font-mono tabular-nums">
+                  {kpis.whatIfCollisionCount}
+                </span>{" "}
+                incl. planned)
               </Link>
             ) : (
               <span className="text-emerald-600 dark:text-emerald-400">
@@ -137,16 +159,23 @@ async function DashboardContent({
 
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between text-xs">
+            <CardDescription className="flex items-center justify-between text-xs font-medium">
               <span>License &amp; Sync Alerts</span>
               <ShieldAlertIcon className="size-4 text-rose-500" />
             </CardDescription>
-            <CardTitle className="text-2xl font-bold text-rose-600 dark:text-rose-400">
+            <CardTitle className="font-mono text-2xl font-bold tabular-nums tracking-tight text-rose-600 dark:text-rose-400">
               {kpis.licenseAlertCount}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            {kpis.unknownLicensesCount} UiPath dates unset • {kpis.pendingConflicts} sync conflicts
+          <CardContent className="text-xs leading-relaxed text-muted-foreground">
+            <span className="font-mono font-medium tabular-nums">
+              {kpis.unknownLicensesCount}
+            </span>{" "}
+            UiPath unset •{" "}
+            <span className="font-mono font-medium tabular-nums">
+              {kpis.pendingConflicts}
+            </span>{" "}
+            sync conflicts
           </CardContent>
         </Card>
       </div>
@@ -193,7 +222,7 @@ async function DashboardContent({
                       }}
                     />
                   </div>
-                  <span className="w-6 text-right font-semibold tabular-nums">
+                  <span className="w-7 text-right font-mono font-semibold tabular-nums">
                     {row.count}
                   </span>
                 </div>
@@ -231,10 +260,12 @@ async function DashboardContent({
                   key={idx}
                   className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-2.5 text-xs"
                 >
-                  <div className="font-semibold text-rose-700 dark:text-rose-300">
+                  <div className="font-mono font-semibold tabular-nums text-rose-700 dark:text-rose-300">
                     {c.serverIp} ({c.serverHostname ?? "Server"})
                   </div>
-                  <div className="mt-0.5 text-muted-foreground">{c.summary}</div>
+                  <div className="mt-0.5 leading-relaxed text-muted-foreground">
+                    {c.summary}
+                  </div>
                 </div>
               ))
             )}
@@ -275,7 +306,7 @@ async function DashboardContent({
                         {t.isRebaselined ? " • Re-baselined" : ""}
                       </div>
                     </div>
-                    <span className="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                    <span className="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-rose-700 dark:text-rose-300">
                       -{t.daysOverdue}d
                     </span>
                   </div>
@@ -291,7 +322,7 @@ async function DashboardContent({
                         <CalendarClockIcon className="size-3" /> Target {g.targetDate}
                       </div>
                     </div>
-                    <span className="shrink-0 text-[11px] font-semibold">
+                    <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums">
                       {g.daysDelta >= 0 ? `H-${g.daysDelta}` : `${g.daysDelta}d`}
                     </span>
                   </div>
@@ -331,7 +362,7 @@ async function DashboardContent({
                     <div className="truncate font-medium">
                       {l.vendor} — {l.hostname}
                     </div>
-                    <div className="text-[11px] text-muted-foreground">
+                    <div className="font-mono text-[11px] tabular-nums text-muted-foreground">
                       {l.ipAddress} • Exp: {l.expiryDate ?? "Unset"}
                     </div>
                   </div>

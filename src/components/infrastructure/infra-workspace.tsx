@@ -136,11 +136,11 @@ export function InfraWorkspace({
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">
+        <h1 className="text-2xl font-bold tracking-tight">
           Infrastructure, Licenses &amp; Endpoints (IP RPA &amp; SFTP)
         </h1>
-        <p className="text-xs text-muted-foreground">
-          {servers.length} server/VM nodes • {licenses.length} licenses (UiPath expiry editable inline) • {sftpEndpoints.length} SFTP endpoints (credentials stripped)
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+          <span className="font-mono font-medium tabular-nums">{servers.length}</span> server/VM nodes • <span className="font-mono font-medium tabular-nums">{licenses.length}</span> licenses (UiPath expiry editable inline) • <span className="font-mono font-medium tabular-nums">{sftpEndpoints.length}</span> SFTP endpoints
         </p>
       </div>
 

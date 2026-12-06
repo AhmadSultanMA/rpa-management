@@ -25,7 +25,7 @@ function Pill({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs whitespace-nowrap",
+        "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-sans text-xs font-medium leading-normal tracking-normal whitespace-nowrap",
         className,
       )}
     >

@@ -358,7 +358,7 @@ export function ProjectsWorkspace({
                   style={{ width: `${pct}%` }}
                 />
               </div>
-              <span className="w-8 text-right text-xs font-medium tabular-nums">
+              <span className="w-9 text-right font-mono text-xs font-medium tabular-nums">
                 {pct}%
               </span>
             </div>
@@ -368,7 +368,7 @@ export function ProjectsWorkspace({
       columnHelper.accessor("targetGoLiveDate", {
         header: "Target Go-Live",
         cell: (info) => (
-          <span className="text-xs tabular-nums text-muted-foreground">
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">
             {info.getValue() ?? "—"}
           </span>
         ),
@@ -423,11 +423,11 @@ export function ProjectsWorkspace({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h1 className="text-2xl font-bold tracking-tight">
             Master Projects (Manage RPA)
           </h1>
-          <p className="text-xs text-muted-foreground">
-            {visibleProjects.length} projects displayed • Click any project to open the 4-tab contextual drawer
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            <span className="font-mono font-medium tabular-nums">{visibleProjects.length}</span> projects displayed • Click any project to open the 4-tab contextual drawer
           </p>
         </div>
 

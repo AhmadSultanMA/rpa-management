@@ -139,11 +139,11 @@ export function TasksWorkspace({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h1 className="text-2xl font-bold tracking-tight">
             PIC Workspace &amp; To-Do (To Do List RPA)
           </h1>
-          <p className="text-xs text-muted-foreground">
-            {tasks.length} tasks • Inline edits &amp; progress sliders auto-sync with Ongoing Timeline &amp; Master Projects
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            <span className="font-mono font-medium tabular-nums">{tasks.length}</span> tasks • Inline edits &amp; progress sliders auto-sync with Ongoing Timeline &amp; Master Projects
           </p>
         </div>
 
@@ -551,7 +551,7 @@ function TaskGridRow({
             aria-label={`Progress for ${task.taskTitle}`}
             className="h-1.5 w-24 cursor-pointer accent-emerald-600"
           />
-          <span className="w-9 text-right text-xs font-semibold tabular-nums">
+          <span className="w-10 text-right font-mono text-xs font-semibold tabular-nums">
             {pct}%
           </span>
         </div>

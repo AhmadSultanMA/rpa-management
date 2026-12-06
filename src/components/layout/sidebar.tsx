@@ -101,10 +101,10 @@ export function SidebarNav({
             href={targetHref}
             onClick={onNavigate}
             className={cn(
-              "flex items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors",
+              "flex items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-sm leading-snug transition-colors",
               active
-                ? "bg-primary text-primary-foreground font-medium shadow-xs"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                ? "bg-primary text-primary-foreground font-semibold shadow-xs"
+                : "font-medium text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
             <span className="flex items-center gap-2.5 truncate">
@@ -114,7 +114,7 @@ export function SidebarNav({
             {item.href === "/sync" && pendingConflicts > 0 && (
               <span
                 className={cn(
-                  "rounded-full px-1.5 py-0.5 text-[11px] font-semibold",
+                  "rounded-full px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums",
                   active
                     ? "bg-primary-foreground/20 text-primary-foreground"
                     : "bg-rose-500/15 text-rose-600 dark:text-rose-300",

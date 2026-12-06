@@ -116,10 +116,10 @@ export function SyncWorkspace({
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">
+        <h1 className="text-2xl font-bold tracking-tight">
           Excel Sync, Reporting Export &amp; Audit Trail
         </h1>
-        <p className="text-xs text-muted-foreground">
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
           6-sheet round-trip .xlsx snapshot export, print-ready executive reports, dry-run diff preview &amp; field-level audit logs
         </p>
       </div>

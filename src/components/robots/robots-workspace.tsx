@@ -143,11 +143,11 @@ export function RobotsWorkspace({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h1 className="text-2xl font-bold tracking-tight">
             Bot Scheduler &amp; Operations (Manage Robot)
           </h1>
-          <p className="text-xs text-muted-foreground">
-            {robots.length} bot jobs • Capacity Guard enforces Environment Isolation &amp; +5m IP Collision Checks
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            <span className="font-mono font-medium tabular-nums">{robots.length}</span> bot jobs • Capacity Guard enforces Environment Isolation &amp; +5m IP Collision Checks
           </p>
         </div>
 
@@ -417,7 +417,7 @@ export function RobotsWorkspace({
                     )}
                   </TableCell>
 
-                  <TableCell className="py-2 text-xs tabular-nums">
+                  <TableCell className="py-2 font-mono text-xs tabular-nums">
                     {r.durationMinutes}m
                     {r.durationIsDefault && (
                       <span className="ml-1 text-[10px] text-muted-foreground">

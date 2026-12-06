@@ -60,10 +60,10 @@ export function SettingsWorkspace({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">
+        <h1 className="text-2xl font-bold tracking-tight">
           Governance Settings &amp; Entity Alias Dictionaries
         </h1>
-        <p className="text-xs text-muted-foreground">
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
           Configure SDLC phase roll-up weights, server RAM capacity tiers, and canonical PIC / Project alias resolution
         </p>
       </div>
