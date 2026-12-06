@@ -16,7 +16,8 @@ async function InfraContent({
 }) {
   await connection();
   const filters = parseGlobalFilters(await searchParams);
-  const { servers, licenses, sftpEndpoints } = await getInfrastructureData(filters);
+  const { servers, licenses, sftpEndpoints, activePics } =
+    await getInfrastructureData(filters);
 
   const serverCards: ServerCardDto[] = servers.map((s) => ({
     id: s.id,
@@ -31,8 +32,11 @@ async function InfraContent({
     cpuCores: s.cpuCores,
     ramGb: s.ramGb,
     storageGb: s.storageGb,
+    diskRaw: s.diskRaw,
     status: s.status,
+    infraPicId: s.infraPicId,
     infraPicName: s.infraPic?.fullName ?? null,
+    notes: s.notes,
     supportApps:
       s.supportApps && typeof s.supportApps === "object"
         ? (s.supportApps as Record<string, unknown>)
@@ -63,6 +67,7 @@ async function InfraContent({
     vendor: l.vendor,
     licenseType: l.licenseType,
     account: l.account,
+    serverId: l.serverId,
     hostname: l.server?.hostname ?? l.targetHost ?? "—",
     ipAddress: l.server?.ipAddress ?? l.targetIp ?? "—",
     startDate: toIsoDate(l.startDate),
@@ -70,6 +75,7 @@ async function InfraContent({
     healthStatus: l.eval.status,
     daysRemaining: l.eval.daysRemaining,
     notes: l.notes,
+    attachedRobots: l.robots.map((r) => ({ id: r.id, robotName: r.robotName })),
   }));
 
   return (
@@ -77,6 +83,7 @@ async function InfraContent({
       servers={serverCards}
       licenses={licenseRows}
       sftpEndpoints={sftpEndpoints}
+      pics={activePics}
     />
   );
 }

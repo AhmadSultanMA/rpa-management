@@ -15,8 +15,18 @@ async function SettingsContent() {
       pics={pics.map((p) => ({
         id: p.id,
         fullName: p.fullName,
+        email: p.email,
+        role: p.role,
         team: p.team,
+        isActive: p.isActive,
         aliases: p.aliases.map((a) => ({ id: a.id, alias: a.alias })),
+        counts: {
+          tasks: p._count.tasks,
+          baselineTasks: p._count.baselineTasks,
+          ledProjects: p._count.ledProjects,
+          timelines: p._count.timelines,
+          servers: p._count.servers,
+        },
       }))}
       projectsWithAliases={projectsWithAliases}
     />

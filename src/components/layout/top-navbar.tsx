@@ -1,15 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTheme } from "next-themes";
 import {
   BotIcon,
   MenuIcon,
   MoonIcon,
+  ShieldCheckIcon,
   SunIcon,
-  UserCheckIcon,
 } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -18,7 +17,6 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { setActivePicAction } from "@/server/actions/session-actions";
 import { SidebarNav } from "./sidebar";
 
 export interface ShellPicOption {
@@ -29,29 +27,12 @@ export interface ShellPicOption {
 }
 
 export function TopNavbar({
-  pics,
-  activePicId,
   pendingConflicts,
 }: {
-  pics: ShellPicOption[];
-  activePicId: string | null;
   pendingConflicts: number;
 }) {
   const { resolvedTheme, setTheme } = useTheme();
-  const [isPending, startTransition] = useTransition();
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  const handlePicChange = (nextId: string) => {
-    startTransition(async () => {
-      await setActivePicAction(nextId);
-      const chosen = pics.find((p) => p.id === nextId);
-      toast.success(
-        chosen
-          ? `Acting as ${chosen.fullName} (Audit Log active)`
-          : "Cleared active PIC",
-      );
-    });
-  };
 
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b bg-background/95 px-4 backdrop-blur-xs">
@@ -87,25 +68,10 @@ export function TopNavbar({
       </div>
 
       <div className="flex items-center gap-2">
-        {/* Active PIC Selector (Decision #3 — SyncAuditLog attribution without login) */}
-        <label className="flex items-center gap-1.5 rounded-lg border bg-muted/40 px-2.5 py-1 text-xs">
-          <UserCheckIcon className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span className="hidden text-muted-foreground md:inline">Acting as:</span>
-          <select
-            value={activePicId ?? ""}
-            disabled={isPending}
-            onChange={(e) => handlePicChange(e.target.value)}
-            aria-label="Active PIC Selector"
-            className="max-w-44 bg-transparent font-medium text-foreground outline-none"
-          >
-            <option value="">System / Unspecified</option>
-            {pics.map((p) => (
-              <option key={p.id} value={p.id} className="bg-popover text-popover-foreground">
-                {p.fullName} ({p.team})
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="hidden items-center gap-1.5 rounded-lg border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground sm:flex">
+          <ShieldCheckIcon className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+          <span className="font-medium text-foreground">Local Admin</span>
+        </div>
 
         <Button
           variant="outline"

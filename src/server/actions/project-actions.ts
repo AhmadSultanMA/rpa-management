@@ -8,13 +8,12 @@ import {
   PhaseType,
   Priority,
 } from "@prisma/client";
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { safeRevalidatePath } from "@/lib/revalidate";
 import { normalizeDate } from "../excel/normalize/dates";
 import { normKey } from "../excel/normalize/text";
-import { getActivePicId } from "../services/active-pic";
-import { recordAuditLog } from "../services/audit";
+import { withAudit } from "../services/audit";
 import { recomputeProjectRollup } from "../services/reconciler-service";
 
 export interface ActionResult<T = unknown> {
@@ -51,12 +50,14 @@ export async function createProjectAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
   const input = parsed.data;
-  const actorId = await getActivePicId();
   const sourceKey = normKey(input.projectName);
 
   const dup = await prisma.project.findUnique({ where: { sourceKey } });
   if (dup) {
-    return { ok: false, error: `Project "${dup.projectName}" already exists (${dup.projectCode})` };
+    return {
+      ok: false,
+      error: `Project "${dup.projectName}" already exists (${dup.projectCode})`,
+    };
   }
 
   const codes = await prisma.project.findMany({ select: { projectCode: true } });
@@ -70,7 +71,7 @@ export async function createProjectAction(
     ? normalizeDate(input.targetGoLiveDate, false).date
     : null;
 
-  const created = await prisma.$transaction(async (tx) => {
+  const created = await withAudit(async (tx) => {
     const p = await tx.project.create({
       data: {
         projectCode,
@@ -96,18 +97,21 @@ export async function createProjectAction(
       },
     });
 
-    await recordAuditLog(tx, {
+    return {
       entityType: "Project",
       entityId: p.id,
       action: AuditAction.CREATE,
       source: ChangeSource.WEB,
-      changedById: actorId,
-      after: { projectCode: p.projectCode, projectName: p.projectName, status: p.lifecycleStatus },
-    });
-    return p;
+      after: {
+        projectCode: p.projectCode,
+        projectName: p.projectName,
+        status: p.lifecycleStatus,
+      },
+      result: p,
+    };
   });
 
-  revalidatePath("/", "layout");
+  safeRevalidatePath("/", "layout");
   return { ok: true, data: { id: created.id } };
 }
 
@@ -131,13 +135,13 @@ export async function updateProjectAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
   const { id, ...patch } = parsed.data;
-  const actorId = await getActivePicId();
 
-  await prisma.$transaction(async (tx) => {
+  await withAudit(async (tx) => {
     const before = await tx.project.findUniqueOrThrow({ where: { id } });
     const data: Record<string, unknown> = { manualWebOverride: true };
     if (patch.projectName !== undefined) data.projectName = patch.projectName.trim();
-    if (patch.businessUnit !== undefined) data.businessUnit = patch.businessUnit?.trim() || null;
+    if (patch.businessUnit !== undefined)
+      data.businessUnit = patch.businessUnit?.trim() || null;
     if (patch.lifecycleStatus !== undefined) {
       data.lifecycleStatus = patch.lifecycleStatus;
       if (patch.lifecycleStatus === LifecycleStatus.LIVE) {
@@ -152,16 +156,18 @@ export async function updateProjectAction(
         ? normalizeDate(patch.targetGoLiveDate, false).date
         : null;
     }
-    if (patch.description !== undefined) data.description = patch.description?.trim() || null;
-    if (patch.isUnregistered !== undefined) data.isUnregistered = patch.isUnregistered;
+    if (patch.description !== undefined)
+      data.description = patch.description?.trim() || null;
+    if (patch.isUnregistered !== undefined)
+      data.isUnregistered = patch.isUnregistered;
 
     const after = await tx.project.update({ where: { id }, data });
-    await recordAuditLog(tx, {
+
+    return {
       entityType: "Project",
       entityId: id,
       action: AuditAction.UPDATE,
       source: ChangeSource.WEB,
-      changedById: actorId,
       before: {
         projectName: before.projectName,
         businessUnit: before.businessUnit,
@@ -180,10 +186,11 @@ export async function updateProjectAction(
         targetGoLiveDate: after.targetGoLiveDate,
         isUnregistered: after.isUnregistered,
       },
-    });
+      result: undefined,
+    };
   });
 
-  revalidatePath("/", "layout");
+  safeRevalidatePath("/", "layout");
   return { ok: true };
 }
 
@@ -204,20 +211,23 @@ export async function updateProjectPhaseAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid phase input" };
   }
   const { timelineId, ...patch } = parsed.data;
-  const actorId = await getActivePicId();
 
-  await prisma.$transaction(async (tx) => {
+  await withAudit(async (tx) => {
     const before = await tx.projectTimeline.findUniqueOrThrow({
       where: { id: timelineId },
     });
 
     const data: Record<string, unknown> = {};
     if (patch.startDate !== undefined) {
-      data.startDate = patch.startDate ? normalizeDate(patch.startDate, false).date : null;
+      data.startDate = patch.startDate
+        ? normalizeDate(patch.startDate, false).date
+        : null;
       data.datesLocked = true;
     }
     if (patch.endDate !== undefined) {
-      data.endDate = patch.endDate ? normalizeDate(patch.endDate, false).date : null;
+      data.endDate = patch.endDate
+        ? normalizeDate(patch.endDate, false).date
+        : null;
       data.datesLocked = true;
     }
     if (patch.phaseStatus !== undefined) {
@@ -228,13 +238,13 @@ export async function updateProjectPhaseAction(
     if (patch.datesLocked !== undefined) data.datesLocked = patch.datesLocked;
 
     const after = await tx.projectTimeline.update({ where: { id: timelineId }, data });
+    await recomputeProjectRollup(tx, before.projectId);
 
-    await recordAuditLog(tx, {
+    return {
       entityType: "ProjectTimeline",
       entityId: timelineId,
       action: AuditAction.UPDATE,
       source: ChangeSource.WEB,
-      changedById: actorId,
       before: {
         startDate: before.startDate,
         endDate: before.endDate,
@@ -247,11 +257,77 @@ export async function updateProjectPhaseAction(
         phaseStatus: after.phaseStatus,
         isApplicable: after.isApplicable,
       },
-    });
-
-    await recomputeProjectRollup(tx, before.projectId);
+      result: undefined,
+    };
   });
 
-  revalidatePath("/", "layout");
+  safeRevalidatePath("/", "layout");
   return { ok: true };
+}
+
+export interface ProjectCascadedCounts {
+  timelines: number;
+  tasks: number;
+  robots: number;
+  aliases: number;
+}
+
+const deleteProjectSchema = z.object({
+  id: z.string().min(1, "Project ID is required"),
+});
+
+export async function deleteProjectAction(
+  raw: z.input<typeof deleteProjectSchema> | string,
+): Promise<ActionResult<{ deletedCounts: ProjectCascadedCounts }>> {
+  const payload = typeof raw === "string" ? { id: raw } : raw;
+  const parsed = deleteProjectSchema.safeParse(payload);
+  if (!parsed.success) {
+    return { ok: false, error: "Invalid project ID" };
+  }
+  const { id } = parsed.data;
+
+  const target = await prisma.project.findUnique({
+    where: { id },
+    include: {
+      _count: {
+        select: {
+          timelines: true,
+          tasks: true,
+          robots: true,
+          aliases: true,
+        },
+      },
+    },
+  });
+  if (!target) {
+    return { ok: false, error: "Project not found" };
+  }
+
+  const deletedCounts: ProjectCascadedCounts = {
+    timelines: target._count.timelines,
+    tasks: target._count.tasks,
+    robots: target._count.robots,
+    aliases: target._count.aliases,
+  };
+
+  await withAudit(async (tx) => {
+    await tx.project.delete({ where: { id } });
+    return {
+      entityType: "Project",
+      entityId: id,
+      action: AuditAction.DELETE,
+      source: ChangeSource.WEB,
+      before: {
+        projectCode: target.projectCode,
+        projectName: target.projectName,
+        lifecycleStatus: target.lifecycleStatus,
+        isUnregistered: target.isUnregistered,
+        cascadedCounts: deletedCounts,
+      },
+      result: undefined,
+    };
+  });
+
+  safeRevalidatePath("/", "layout");
+  return { ok: true, data: { deletedCounts } };
 }

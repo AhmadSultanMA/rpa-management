@@ -28,6 +28,7 @@ import {
   PlusIcon,
   SparklesIcon,
   TableIcon,
+  Trash2Icon,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -68,6 +69,7 @@ import { formatMinuteWib } from "@/lib/format";
 import { LIFECYCLE_META, PHASE_LABELS, PRIORITY_META } from "@/lib/tokens";
 import {
   createProjectAction,
+  deleteProjectAction,
   updateProjectAction,
   updateProjectPhaseAction,
 } from "@/server/actions/project-actions";
@@ -201,6 +203,7 @@ export function ProjectsWorkspace({
   const [showRetired, setShowRetired] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProjectRowDto | null>(null);
   const [isPending, startTransition] = useTransition();
 
   // New Project dialog state
@@ -377,13 +380,24 @@ export function ProjectsWorkspace({
         id: "counts",
         header: "Tasks / Bots",
         cell: ({ row }) => (
-          <button
-            type="button"
-            onClick={() => setSelectedId(row.original.id)}
-            className="rounded border px-2 py-0.5 text-xs hover:bg-muted"
-          >
-            {row.original.tasks.length} tasks • {row.original.robots.length} bots
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedId(row.original.id)}
+              className="rounded border px-2 py-0.5 text-xs hover:bg-muted"
+            >
+              {row.original.tasks.length} tasks • {row.original.robots.length} bots
+            </button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              disabled={isPending}
+              onClick={() => setDeleteTarget(row.original)}
+              aria-label={`Delete project ${row.original.projectName}`}
+            >
+              <Trash2Icon className="size-3.5 text-muted-foreground hover:text-rose-600" />
+            </Button>
+          </div>
         ),
       }),
     ]),
@@ -712,10 +726,85 @@ export function ProjectsWorkspace({
                   else toast.success("SDLC phase updated & rolled up");
                 });
               }}
+              onRequestDelete={() => setDeleteTarget(selectedProject)}
             />
           )}
         </SheetContent>
       </Sheet>
+
+      {/* Project Cascade Delete Confirmation Dialog */}
+      <Dialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          {deleteTarget && (
+            <div className="space-y-3">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
+                  <AlertTriangleIcon className="size-4 text-rose-500" />
+                  Delete Project — {deleteTarget.projectCode}
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  Confirm permanent removal of <strong>{deleteTarget.projectName}</strong> from the Master RPA Repository.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs">
+                <div className="font-semibold text-rose-700 dark:text-rose-300">
+                  Cascade Impact Summary (will be deleted together):
+                </div>
+                <ul className="list-inside list-disc font-mono text-[11px] tabular-nums">
+                  <li>SDLC Timeline Phases: {deleteTarget.phases.length}</li>
+                  <li>PIC To-Do Tasks: {deleteTarget.tasks.length}</li>
+                  <li>Bot Scheduler Jobs (incl. Run Slots): {deleteTarget.robots.length}</li>
+                </ul>
+                {deleteTarget.isUnregistered && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                    Note: This entry is an Unregistered fallback stub.
+                  </p>
+                )}
+              </div>
+
+              <DialogFooter className="gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={isPending}
+                  onClick={() => {
+                    const target = deleteTarget;
+                    startTransition(async () => {
+                      const res = await deleteProjectAction({ id: target.id });
+                      if (!res.ok) {
+                        toast.error(res.error ?? "Failed to delete project");
+                        return;
+                      }
+                      toast.success(
+                        `Deleted ${target.projectCode} (${res.data?.deletedCounts.tasks ?? 0} tasks, ${res.data?.deletedCounts.robots ?? 0} bots)`,
+                      );
+                      if (selectedId === target.id) setSelectedId(null);
+                      setDeleteTarget(null);
+                    });
+                  }}
+                >
+                  Delete Project &amp; Linked Records
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -726,6 +815,7 @@ function ProjectDrawerBody({
   isPending,
   onUpdateProject,
   onUpdatePhase,
+  onRequestDelete,
 }: {
   project: ProjectRowDto;
   pics: PicOptionDto[];
@@ -735,6 +825,7 @@ function ProjectDrawerBody({
     timelineId: string,
     patch: Omit<Parameters<typeof updateProjectPhaseAction>[0], "timelineId">,
   ) => void;
+  onRequestDelete: () => void;
 }) {
   return (
     <div className="flex flex-col gap-4 p-4">
@@ -756,6 +847,15 @@ function ProjectDrawerBody({
               Confirm in Master RPA
             </Button>
           )}
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={isPending}
+            onClick={onRequestDelete}
+          >
+            <Trash2Icon className="size-3 text-rose-500" />
+            Delete Project
+          </Button>
         </div>
         <SheetTitle className="mt-1 text-base font-semibold">
           {project.projectName}

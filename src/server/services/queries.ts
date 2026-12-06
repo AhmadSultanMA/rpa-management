@@ -25,7 +25,11 @@ import {
 import { computePicDailyWorkload } from "../domain/sync-reconciler/workload";
 import { daysBetween, todayUtc, toIsoDate } from "../excel/normalize/dates";
 import { DayCode } from "../excel/normalize/schedule";
-import { getActivePicId } from "./active-pic";
+import {
+  getActivePicId,
+  LOCAL_ADMIN_ACTOR_ID,
+  LOCAL_ADMIN_DISPLAY_NAME,
+} from "./active-pic";
 
 export async function getAppShellData() {
   const [pics, projects, pendingConflicts, activePicId] = await Promise.all([
@@ -544,9 +548,15 @@ export async function getRobotsData(filters: GlobalFilters) {
     return uipathLics.some((l) => evaluateLicenseExpiry(l.expiryDate, today).status !== "Expired");
   });
 
+  const allLicenses = await prisma.license.findMany({
+    include: { server: { select: { id: true, hostname: true, ipAddress: true } } },
+    orderBy: [{ vendor: "asc" }, { licenseCode: "asc" }],
+  });
+
   return {
     robots: robotsRaw,
     eligibleServers,
+    allLicenses,
     projects,
     liveCollisions,
     whatIfCollisions,
@@ -560,7 +570,7 @@ export async function getInfrastructureData(filters: GlobalFilters) {
     ? (tiersSetting!.value as unknown as CapacityTier[])
     : DEFAULT_CAPACITY_TIERS;
 
-  const [serversRaw, licensesRaw, sftpEndpoints] = await Promise.all([
+  const [serversRaw, licensesRaw, sftpEndpoints, activePics] = await Promise.all([
     prisma.serverNode.findMany({
       where: {
         ...(filters.env ? { environment: filters.env } : {}),
@@ -593,6 +603,11 @@ export async function getInfrastructureData(filters: GlobalFilters) {
       orderBy: [{ vendor: "asc" }, { licenseCode: "asc" }],
     }),
     prisma.sftpEndpoint.findMany({ orderBy: { host: "asc" } }),
+    prisma.pic.findMany({
+      where: { isActive: true },
+      orderBy: { fullName: "asc" },
+      select: { id: true, fullName: true, team: true, role: true },
+    }),
   ]);
 
   const servers = serversRaw.map((srv) => {
@@ -623,7 +638,7 @@ export async function getInfrastructureData(filters: GlobalFilters) {
     eval: evaluateLicenseExpiry(l.expiryDate, today),
   }));
 
-  return { servers, licenses, sftpEndpoints };
+  return { servers, licenses, sftpEndpoints, activePics };
 }
 
 export async function getSyncAndSettingsData() {
@@ -643,8 +658,19 @@ export async function getSyncAndSettingsData() {
         take: 60,
       }),
       prisma.pic.findMany({
-        include: { aliases: { orderBy: { alias: "asc" } } },
-        orderBy: { fullName: "asc" },
+        include: {
+          aliases: { orderBy: { alias: "asc" } },
+          _count: {
+            select: {
+              tasks: true,
+              baselineTasks: true,
+              ledProjects: true,
+              timelines: true,
+              servers: true,
+            },
+          },
+        },
+        orderBy: [{ isActive: "desc" }, { fullName: "asc" }],
       }),
       prisma.project.findMany({
         orderBy: { projectCode: "asc" },
@@ -661,7 +687,14 @@ export async function getSyncAndSettingsData() {
   const picNameById = new Map(pics.map((p) => [p.id, p.fullName]));
   const enrichedAudits = auditLogs.map((a) => ({
     ...a,
-    actorName: a.changedById ? (picNameById.get(a.changedById) ?? a.changedById) : "System / Excel",
+    actorName:
+      a.changedById === LOCAL_ADMIN_ACTOR_ID
+        ? LOCAL_ADMIN_DISPLAY_NAME
+        : a.changedById
+          ? (picNameById.get(a.changedById) ?? a.changedById)
+          : a.source === "WEB"
+            ? LOCAL_ADMIN_DISPLAY_NAME
+            : "System / Excel",
   }));
 
   const settingsMap = new Map(settingsRows.map((r) => [r.key, r.value]));

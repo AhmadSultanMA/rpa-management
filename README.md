@@ -46,7 +46,7 @@ rpa_management/
 │   └── import-excel.ts             # CLI importer (mendukung --dry-run)
 ├── src/
 │   ├── app/
-│   │   ├── (app)/                  # Layout utama (Sidebar, Active PIC Selector, Cross-Filter)
+│   │   ├── (app)/                  # Layout utama (Sidebar, Local Admin Header, Cross-Filter)
 │   │   │   ├── page.tsx            # /               — Executive Dashboard
 │   │   │   ├── projects/page.tsx   # /projects       — Master Projects (Manage RPA)
 │   │   │   ├── tasks/page.tsx      # /tasks          — PIC Workspace & To-Do
@@ -54,7 +54,7 @@ rpa_management/
 │   │   │   ├── robots/page.tsx     # /robots         — Bot Scheduler & 24h Matrix
 │   │   │   ├── infrastructure/     # /infrastructure — Server Nodes, Licenses & SFTP
 │   │   │   ├── sync/page.tsx       # /sync           — Excel Import/Export, Conflicts, Audit
-│   │   │   └── settings/page.tsx   # /settings       — Phase Weights, RAM Tiers, Aliases
+│   │   │   └── settings/page.tsx   # /settings       — PIC Directory, Phase Weights, RAM Tiers, Aliases
 │   │   ├── api/export/[report]/    # GET /api/export/{workbook|weekly-digest|compliance}
 │   │   └── reports/print/[report]/ # Halaman laporan A4 siap cetak / Save as PDF
 │   ├── components/                 # Komponen UI per modul (projects, tasks, timeline, robots, dsb.)
@@ -162,7 +162,8 @@ npm run start
 
 ## 4. Panduan Modul & Fitur Utama
 
-- **Active PIC Selector (Navbar Kanan Atas):** Pilih nama PIC aktif sebelum melakukan perubahan data agar seluruh riwayat edit tercatat atas nama PIC tersebut di `SyncAuditLog`.
+- **Audit Trail Admin Lokal (`withAudit`):** Seluruh operasi Create, Update, dan Delete pada Web UI divalidasi dengan Zod dan otomatis dicatat ke `SyncAuditLog` atas nama aktor admin lokal (`local-admin` / `Local Admin`).
+- **CRUD Lengkap Lintas Modul:** Mendukung pengelolaan penuh pada Master Proyek (`/projects`), Task PIC (`/tasks`), Bot Scheduler & Multi-Slot Jam Jalan (`/robots`), Server Node, Lisensi & Endpoint SFTP bebas kredensial (`/infrastructure`), serta **PIC Directory** dengan *soft-deactivate* (`isActive`) dan *Safe Conditional Delete* (`/settings`).
 - **Global Cross-Filtering Bar:** Saring portofolio berdasarkan kata kunci, proyek, PIC, *environment*, status *lifecycle*, atau unit kerja; filter otomatis dipertahankan di URL saat berpindah halaman.
 - **Navigasi Keyboard di `/tasks` (Spreadsheet Grid):** Gunakan `Alt + ↑` / `Alt + ↓` di dalam sel untuk berpindah cepat antar-baris pada kolom yang sama, dan tekan `Enter` untuk menyimpan perubahan sel.
 - **Interaksi Gantt di `/timeline`:**

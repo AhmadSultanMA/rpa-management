@@ -8,9 +8,10 @@ import {
   Prisma,
   ScheduleFreq,
 } from "@prisma/client";
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { safeRevalidatePath } from "@/lib/revalidate";
+import { formatMinuteWib } from "@/lib/format";
 import { validateEnvironmentIsolation } from "../domain/capacity-guard/capacity";
 import {
   detectScheduleCollisions,
@@ -21,8 +22,7 @@ import { evaluateLicenseExpiry } from "../domain/capacity-guard/license";
 import { todayUtc } from "../excel/normalize/dates";
 import { DayCode } from "../excel/normalize/schedule";
 import { normKey } from "../excel/normalize/text";
-import { getActivePicId } from "../services/active-pic";
-import { recordAuditLog } from "../services/audit";
+import { withAudit } from "../services/audit";
 import type { ActionResult } from "./project-actions";
 
 const freqValues = Object.values(ScheduleFreq) as [ScheduleFreq, ...ScheduleFreq[]];
@@ -30,20 +30,30 @@ const botStatusValues = Object.values(BotStatus) as [BotStatus, ...BotStatus[]];
 
 const upsertRobotSchema = z.object({
   id: z.string().optional(),
-  robotName: z.string().min(2, "Robot/job name is required"),
+  robotName: z.string().trim().min(2, "Robot/job name is required"),
   projectId: z.string().min(1, "Select a project"),
   serverId: z.string().min(1, "Select an active server"),
+  licenseId: z.string().optional().nullable(),
   scheduleFrequency: z.enum(freqValues).default(ScheduleFreq.DAILY),
   scheduleText: z.string().optional().nullable(),
-  activeDays: z.array(z.string()).min(1).default(["MON", "TUE", "WED", "THU", "FRI"]),
-  startTimesCsv: z.string().default("08:00"), // e.g. "08:00, 14:00"
+  activeDays: z
+    .array(z.string())
+    .min(1, "Select at least one active day")
+    .default(["MON", "TUE", "WED", "THU", "FRI"]),
+  monthDays: z.array(z.number().int().min(1).max(31)).optional().nullable(),
+  intervalMinutes: z.number().int().min(1).max(1440).optional().nullable(),
+  windowStartMin: z.number().int().min(0).max(1439).optional().nullable(),
+  windowEndMin: z.number().int().min(0).max(1439).optional().nullable(),
+  runSlotMinutes: z.array(z.number().int().min(0).max(1439)).optional(),
+  startTimesCsv: z.string().optional(), // fallback e.g. "08:00, 14:00"
   durationMinutes: z.number().int().min(1).max(1440).default(30),
   operationalStatus: z.enum(botStatusValues).default(BotStatus.ACTIVE),
   notes: z.string().optional().nullable(),
   allowCollisionOverride: z.boolean().default(false),
 });
 
-function parseTimesCsv(csv: string): number[] {
+function parseTimesCsv(csv: string | undefined): number[] {
+  if (!csv) return [];
   const out = new Set<number>();
   for (const part of csv.split(/[,\s]+/)) {
     const m = part.trim().match(/^(\d{1,2}):(\d{2})$/);
@@ -66,15 +76,17 @@ export async function upsertRobotAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid robot input" };
   }
   const input = parsed.data;
-  const actorId = await getActivePicId();
   const today = todayUtc();
 
-  const [project, server] = await Promise.all([
+  const [project, server, explicitLic] = await Promise.all([
     prisma.project.findUnique({ where: { id: input.projectId } }),
     prisma.serverNode.findUnique({
       where: { id: input.serverId },
       include: { licenses: true },
     }),
+    input.licenseId
+      ? prisma.license.findUnique({ where: { id: input.licenseId } })
+      : Promise.resolve(null),
   ]);
   if (!project) return { ok: false, error: "Selected project not found" };
   if (!server) return { ok: false, error: "Selected server not found" };
@@ -83,29 +95,42 @@ export async function upsertRobotAction(
   }
 
   // 1. Environment Isolation Guard (Skill rpa-bot-capacity-guard §3.1)
-  const envCheck = validateEnvironmentIsolation(project.lifecycleStatus, server.environment);
+  const envCheck = validateEnvironmentIsolation(
+    project.lifecycleStatus,
+    server.environment,
+  );
   if (!envCheck.valid) {
     return { ok: false, error: envCheck.reason };
   }
 
-  // 2. License validity check on selected server
-  const uipathLic = server.licenses.find((l) => l.vendor === "UiPath") ?? null;
-  if (uipathLic) {
-    const licEval = evaluateLicenseExpiry(uipathLic.expiryDate, today);
+  // 2. License validity check (explicit license or server's UiPath license)
+  const chosenLicense =
+    explicitLic ?? server.licenses.find((l) => l.vendor === "UiPath") ?? null;
+  if (chosenLicense) {
+    const licEval = evaluateLicenseExpiry(chosenLicense.expiryDate, today);
     if (licEval.status === "Expired") {
       return {
         ok: false,
-        error: `Cannot assign robot to ${server.hostname}: UiPath license is Expired`,
+        error: `Cannot assign robot: license ${chosenLicense.licenseCode} (${chosenLicense.vendor}) is Expired`,
       };
     }
   }
 
-  const runSlots = parseTimesCsv(input.startTimesCsv);
+  const runSlots = Array.from(
+    new Set(
+      input.runSlotMinutes !== undefined
+        ? input.runSlotMinutes
+        : parseTimesCsv(input.startTimesCsv ?? "08:00"),
+    ),
+  ).sort((a, b) => a - b);
 
-  // 3. Collision Check on target server (Skill rpa-bot-capacity-guard §2.B)
+  // 3. Collision Check on target server IP / ID (+5m buffer — Skill rpa-bot-capacity-guard §2.B)
   const peers = await prisma.robot.findMany({
     where: {
-      serverId: server.id,
+      OR: [
+        { serverId: server.id },
+        { server: { ipAddress: server.ipAddress } },
+      ],
       ...(input.id ? { id: { not: input.id } } : {}),
     },
     include: { server: true, runSlots: true },
@@ -140,6 +165,10 @@ export async function upsertRobotAction(
       operationalStatus: input.operationalStatus,
       scheduleFrequency: input.scheduleFrequency,
       activeDays: input.activeDays as DayCode[],
+      monthDays: input.monthDays ?? null,
+      intervalMinutes: input.intervalMinutes ?? null,
+      windowStartMin: input.windowStartMin ?? null,
+      windowEndMin: input.windowEndMin ?? null,
       durationMinutes: input.durationMinutes,
       runSlots,
     },
@@ -158,15 +187,28 @@ export async function upsertRobotAction(
     };
   }
 
-  const saved = await prisma.$transaction(async (tx) => {
+  const derivedScheduleText =
+    input.scheduleText?.trim() ||
+    (runSlots.length > 0
+      ? runSlots.map((m) => formatMinuteWib(m)).join(", ")
+      : input.scheduleFrequency);
+
+  const saved = await withAudit(async (tx) => {
     const payload = {
       robotName: input.robotName.trim(),
       projectId: project.id,
       serverId: server.id,
-      licenseId: uipathLic?.id ?? null,
+      licenseId: chosenLicense?.id ?? null,
       scheduleFrequency: input.scheduleFrequency,
-      scheduleText: input.scheduleText?.trim() || input.startTimesCsv,
+      scheduleText: derivedScheduleText,
       activeDays: input.activeDays as unknown as Prisma.InputJsonValue,
+      monthDays:
+        input.monthDays && input.monthDays.length > 0
+          ? (input.monthDays as unknown as Prisma.InputJsonValue)
+          : Prisma.JsonNull,
+      intervalMinutes: input.intervalMinutes ?? null,
+      windowStartMin: input.windowStartMin ?? null,
+      windowEndMin: input.windowEndMin ?? null,
       durationMinutes: input.durationMinutes,
       durationIsDefault: false,
       operationalStatus: input.operationalStatus,
@@ -175,7 +217,10 @@ export async function upsertRobotAction(
     };
 
     if (input.id) {
-      const before = await tx.robot.findUniqueOrThrow({ where: { id: input.id } });
+      const before = await tx.robot.findUniqueOrThrow({
+        where: { id: input.id },
+        include: { runSlots: true },
+      });
       const updated = await tx.robot.update({
         where: { id: input.id },
         data: {
@@ -186,25 +231,33 @@ export async function upsertRobotAction(
           },
         },
       });
-      await recordAuditLog(tx, {
+      return {
         entityType: "Robot",
         entityId: updated.id,
         action: AuditAction.UPDATE,
         source: ChangeSource.WEB,
-        changedById: actorId,
         before: {
           robotName: before.robotName,
+          projectId: before.projectId,
           serverId: before.serverId,
+          licenseId: before.licenseId,
+          scheduleFrequency: before.scheduleFrequency,
+          durationMinutes: before.durationMinutes,
           operationalStatus: before.operationalStatus,
+          runSlots: before.runSlots.map((s) => s.startMinute),
         },
         after: {
           robotName: updated.robotName,
+          projectId: updated.projectId,
           serverId: updated.serverId,
+          licenseId: updated.licenseId,
+          scheduleFrequency: updated.scheduleFrequency,
+          durationMinutes: updated.durationMinutes,
           operationalStatus: updated.operationalStatus,
           runSlots,
         },
-      });
-      return updated;
+        result: updated,
+      };
     } else {
       const sourceKey = `${server.ipAddress.toLowerCase()}|${normKey(input.robotName)}|${Date.now().toString(36)}`;
       const created = await tx.robot.create({
@@ -216,67 +269,103 @@ export async function upsertRobotAction(
           },
         },
       });
-      await recordAuditLog(tx, {
+      return {
         entityType: "Robot",
         entityId: created.id,
         action: AuditAction.CREATE,
         source: ChangeSource.WEB,
-        changedById: actorId,
         after: {
           robotName: created.robotName,
+          projectId: created.projectId,
           serverId: created.serverId,
+          licenseId: created.licenseId,
+          scheduleFrequency: created.scheduleFrequency,
+          durationMinutes: created.durationMinutes,
           operationalStatus: created.operationalStatus,
           runSlots,
         },
-      });
-      return created;
+        result: created,
+      };
     }
   });
 
-  revalidatePath("/", "layout");
+  safeRevalidatePath("/", "layout");
   return { ok: true, data: { id: saved.id, collisions: hits } };
 }
+
+const robotStatusSchema = z.object({
+  id: z.string().min(1),
+  operationalStatus: z.enum(botStatusValues),
+});
 
 export async function updateRobotStatusAction(
   id: string,
   operationalStatus: BotStatus,
 ): Promise<ActionResult> {
-  const actorId = await getActivePicId();
-  await prisma.$transaction(async (tx) => {
-    const before = await tx.robot.findUniqueOrThrow({ where: { id } });
-    const after = await tx.robot.update({
-      where: { id },
-      data: { operationalStatus },
+  const parsed = robotStatusSchema.safeParse({ id, operationalStatus });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid bot status" };
+  }
+
+  await withAudit(async (tx) => {
+    const before = await tx.robot.findUniqueOrThrow({
+      where: { id: parsed.data.id },
     });
-    await recordAuditLog(tx, {
+    const after = await tx.robot.update({
+      where: { id: parsed.data.id },
+      data: { operationalStatus: parsed.data.operationalStatus },
+    });
+    return {
       entityType: "Robot",
-      entityId: id,
+      entityId: parsed.data.id,
       action: AuditAction.UPDATE,
       source: ChangeSource.WEB,
-      changedById: actorId,
       before: { operationalStatus: before.operationalStatus },
       after: { operationalStatus: after.operationalStatus },
-    });
+      result: undefined,
+    };
   });
-  revalidatePath("/", "layout");
+  safeRevalidatePath("/", "layout");
   return { ok: true };
 }
 
-export async function deleteRobotAction(id: string): Promise<ActionResult> {
-  const actorId = await getActivePicId();
-  await prisma.$transaction(async (tx) => {
-    const before = await tx.robot.findUnique({ where: { id } });
-    if (!before) return;
+const deleteRobotSchema = z.object({
+  id: z.string().min(1, "Robot ID is required"),
+});
+
+export async function deleteRobotAction(
+  raw: z.input<typeof deleteRobotSchema> | string,
+): Promise<ActionResult<{ deletedRunSlots: number }>> {
+  const payload = typeof raw === "string" ? { id: raw } : raw;
+  const parsed = deleteRobotSchema.safeParse(payload);
+  if (!parsed.success) {
+    return { ok: false, error: "Invalid robot ID" };
+  }
+  const { id } = parsed.data;
+
+  const existing = await prisma.robot.findUnique({
+    where: { id },
+    include: { _count: { select: { runSlots: true } } },
+  });
+  if (!existing) return { ok: false, error: "Robot job not found" };
+
+  await withAudit(async (tx) => {
     await tx.robot.delete({ where: { id } });
-    await recordAuditLog(tx, {
+    return {
       entityType: "Robot",
       entityId: id,
       action: AuditAction.DELETE,
       source: ChangeSource.WEB,
-      changedById: actorId,
-      before: { robotName: before.robotName, serverId: before.serverId },
-    });
+      before: {
+        robotName: existing.robotName,
+        projectId: existing.projectId,
+        serverId: existing.serverId,
+        deletedRunSlots: existing._count.runSlots,
+      },
+      result: undefined,
+    };
   });
-  revalidatePath("/", "layout");
-  return { ok: true };
+
+  safeRevalidatePath("/", "layout");
+  return { ok: true, data: { deletedRunSlots: existing._count.runSlots } };
 }

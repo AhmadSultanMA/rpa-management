@@ -31,11 +31,7 @@ async function DynamicShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopNavbar
-          pics={shell.pics}
-          activePicId={shell.activePicId}
-          pendingConflicts={shell.pendingConflicts}
-        />
+        <TopNavbar pendingConflicts={shell.pendingConflicts} />
         <GlobalFilterBar
           pics={shell.pics}
           projects={shell.projects}

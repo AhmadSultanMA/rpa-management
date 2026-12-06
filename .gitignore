@@ -63,3 +63,73 @@ desktop.ini
 
 # ---- package lock
 package-lock.json
+
+
+# --- ditambahkan oleh instruksi-handoff ---
+
+# Handoff agent AI
+instruksi.md
+
+# Kredensial & rahasia tambahan
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+id_rsa
+id_ed25519
+secrets/
+credentials.json
+service-account*.json
+serviceAccountKey.json
+*.secret
+.npmrc
+.pypirc
+
+# OS, editor & cache tambahan
+*.swp
+logs/
+temp/
+.cache/
+.nuxt/
+.vite/
+.parcel-cache/
+
+
+# --- ditambahkan oleh instruksi-handoff ---
+
+# Handoff agent AI
+instruksi.md
+
+# Kredensial & rahasia tambahan
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+id_rsa
+id_ed25519
+secrets/
+credentials.json
+service-account*.json
+serviceAccountKey.json
+*.secret
+.npmrc
+.pypirc
+
+# OS, editor & cache tambahan
+*.swp
+logs/
+temp/
+.cache/
+.nuxt/
+.vite/
+.parcel-cache/

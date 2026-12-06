@@ -5,6 +5,8 @@ import {
   RobotsWorkspace,
 } from "@/components/robots/robots-workspace";
 import { parseGlobalFilters } from "@/lib/filters";
+import { evaluateLicenseExpiry } from "@/server/domain/capacity-guard/license";
+import { todayUtc } from "@/server/excel/normalize/dates";
 import { getRobotsData } from "@/server/services/queries";
 
 async function RobotsContent({
@@ -14,8 +16,15 @@ async function RobotsContent({
 }) {
   await connection();
   const filters = parseGlobalFilters(await searchParams);
-  const { robots, eligibleServers, projects, liveCollisions, whatIfCollisions } =
-    await getRobotsData(filters);
+  const today = todayUtc();
+  const {
+    robots,
+    eligibleServers,
+    allLicenses,
+    projects,
+    liveCollisions,
+    whatIfCollisions,
+  } = await getRobotsData(filters);
 
   const rows: RobotRowDto[] = robots.map((r) => ({
     id: r.id,
@@ -29,17 +38,35 @@ async function RobotsContent({
     serverHostname: r.server?.hostname ?? null,
     serverIp: r.server?.ipAddress ?? null,
     serverEnv: r.server?.environment ?? null,
+    licenseId: r.licenseId,
+    licenseCode: r.license?.licenseCode ?? null,
     scheduleFrequency: r.scheduleFrequency,
     scheduleText: r.scheduleText,
     activeDays: Array.isArray(r.activeDays)
       ? (r.activeDays as string[])
       : ["ALL"],
+    monthDays: Array.isArray(r.monthDays) ? (r.monthDays as number[]) : null,
+    intervalMinutes: r.intervalMinutes,
+    windowStartMin: r.windowStartMin,
+    windowEndMin: r.windowEndMin,
     durationMinutes: r.durationMinutes,
     durationIsDefault: r.durationIsDefault,
     operationalStatus: r.operationalStatus,
+    notes: r.notes,
     runSlots: r.runSlots.map((s) => s.startMinute),
     needsReview: r.needsReview,
   }));
+
+  const validLicenses = allLicenses
+    .filter((l) => evaluateLicenseExpiry(l.expiryDate, today).status !== "Expired")
+    .map((l) => ({
+      id: l.id,
+      licenseCode: l.licenseCode,
+      vendor: l.vendor,
+      licenseType: l.licenseType,
+      serverId: l.serverId,
+      serverHostname: l.server?.hostname ?? null,
+    }));
 
   return (
     <RobotsWorkspace
@@ -51,6 +78,7 @@ async function RobotsContent({
         ipAddress: s.ipAddress,
         environment: s.environment,
       }))}
+      licenses={validLicenses}
       projects={projects}
       liveCollisions={liveCollisions}
       whatIfCollisions={whatIfCollisions}

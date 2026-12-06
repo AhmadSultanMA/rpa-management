@@ -12,6 +12,7 @@ export interface CanonicalPicSpec {
 }
 
 export interface PicAliasSeedEntry {
+  sourceKey?: string;
   fullName: string;
   email?: string | null;
   role: PicRole;
@@ -42,9 +43,11 @@ export class PicResolver {
       ...extraEntries,
     ];
     for (const entry of combined) {
-      const key = normKey(entry.fullName);
+      const nameKey = normKey(entry.fullName);
+      const key = entry.sourceKey ?? nameKey;
       const existing = this.byKey.get(key);
       const aliases = existing?.aliases ?? new Set<string>([key]);
+      if (nameKey) aliases.add(nameKey);
       for (const a of entry.aliases) {
         const ak = normKey(a);
         if (ak) aliases.add(ak);
@@ -55,7 +58,7 @@ export class PicResolver {
       const spec: CanonicalPicSpec = {
         sourceKey: key,
         fullName: entry.fullName,
-        email: entry.email ?? existing?.email ?? null,
+        email: entry.email !== undefined ? entry.email : (existing?.email ?? null),
         role: entry.role,
         team: entry.team,
         aliases,

@@ -167,6 +167,7 @@ export async function executeWorkbookImport(
   ]);
   const picResolver = new PicResolver(
     dbPicsWithAliases.map((p) => ({
+      sourceKey: p.sourceKey,
       fullName: p.fullName,
       email: p.email,
       role: p.role,
@@ -567,8 +568,6 @@ export async function executeWorkbookImport(
     for (const spec of picResolver.allSpecs()) {
       const ex = picMap.get(spec.sourceKey);
       if (!ex) stats.pics.created++;
-      else if (ex.fullName !== spec.fullName || ex.role !== spec.role || ex.team !== spec.team)
-        stats.pics.updated++;
       else stats.pics.unchanged++;
     }
 
@@ -656,7 +655,19 @@ export async function executeWorkbookImport(
         },
       });
 
-      // 4.1 PICs + PicAlias
+      // Fetch entities manually managed via Web UI so legacy Excel re-import never overwrites them silently
+      const webManagedLogs = await tx.syncAuditLog.findMany({
+        where: {
+          source: ChangeSource.WEB,
+          entityType: { in: ["Pic", "ServerNode", "License", "SftpEndpoint", "Robot"] },
+        },
+        select: { entityType: true, entityId: true },
+      });
+      const webManagedSet = new Set(
+        webManagedLogs.map((l) => `${l.entityType}:${l.entityId}`),
+      );
+
+      // 4.1 PICs + PicAlias (preserve all UI-managed PIC fields & active state on re-import)
       const picIdByKey = new Map<string, string>();
       for (const spec of picResolver.allSpecs()) {
         const existing = await tx.pic.findUnique({ where: { sourceKey: spec.sourceKey } });
@@ -675,23 +686,7 @@ export async function executeWorkbookImport(
           stats.pics.created++;
         } else {
           picId = existing.id;
-          const next = {
-            fullName: spec.fullName,
-            email: existing.email ?? spec.email,
-            role: existing.role,
-            team: existing.team,
-          };
-          if (
-            computeDiff(
-              { fullName: existing.fullName, email: existing.email },
-              { fullName: next.fullName, email: next.email },
-            )
-          ) {
-            await tx.pic.update({ where: { id: existing.id }, data: next });
-            stats.pics.updated++;
-          } else {
-            stats.pics.unchanged++;
-          }
+          stats.pics.unchanged++;
         }
         picIdByKey.set(spec.sourceKey, picId);
 
@@ -700,7 +695,7 @@ export async function executeWorkbookImport(
           await tx.picAlias.upsert({
             where: { alias },
             create: { alias, picId },
-            update: { picId },
+            update: {},
           });
         }
       }
@@ -747,39 +742,43 @@ export async function executeWorkbookImport(
           stats.servers.created++;
         } else {
           serverId = existing.id;
-          const diff = computeDiff(
-            {
-              ipAddress: existing.ipAddress,
-              hostname: existing.hostname,
-              displayName: existing.displayName,
-              role: existing.role,
-              environment: existing.environment,
-              osVersion: existing.osVersion,
-              uipathVersion: existing.uipathVersion,
-              cpuCores: existing.cpuCores,
-              ramGb: existing.ramGb,
-              storageGb: existing.storageGb,
-              status: existing.status,
-            },
-            {
-              ipAddress: payload.ipAddress,
-              hostname: payload.hostname,
-              displayName: payload.displayName,
-              role: payload.role,
-              environment: payload.environment,
-              osVersion: payload.osVersion,
-              uipathVersion: payload.uipathVersion,
-              cpuCores: payload.cpuCores,
-              ramGb: payload.ramGb,
-              storageGb: payload.storageGb,
-              status: payload.status,
-            },
-          );
-          if (diff) {
-            await tx.serverNode.update({ where: { id: existing.id }, data: payload });
-            stats.servers.updated++;
-          } else {
+          if (webManagedSet.has(`ServerNode:${existing.id}`)) {
             stats.servers.unchanged++;
+          } else {
+            const diff = computeDiff(
+              {
+                ipAddress: existing.ipAddress,
+                hostname: existing.hostname,
+                displayName: existing.displayName,
+                role: existing.role,
+                environment: existing.environment,
+                osVersion: existing.osVersion,
+                uipathVersion: existing.uipathVersion,
+                cpuCores: existing.cpuCores,
+                ramGb: existing.ramGb,
+                storageGb: existing.storageGb,
+                status: existing.status,
+              },
+              {
+                ipAddress: payload.ipAddress,
+                hostname: payload.hostname,
+                displayName: payload.displayName,
+                role: payload.role,
+                environment: payload.environment,
+                osVersion: payload.osVersion,
+                uipathVersion: payload.uipathVersion,
+                cpuCores: payload.cpuCores,
+                ramGb: payload.ramGb,
+                storageGb: payload.storageGb,
+                status: payload.status,
+              },
+            );
+            if (diff) {
+              await tx.serverNode.update({ where: { id: existing.id }, data: payload });
+              stats.servers.updated++;
+            } else {
+              stats.servers.unchanged++;
+            }
           }
         }
         serverIdByHostKey.set(s.sourceKey, serverId);
@@ -819,36 +818,40 @@ export async function executeWorkbookImport(
           stats.licenses.created++;
         } else {
           licenseId = existing.id;
-          // Do NOT wipe out a user-populated UiPath expiryDate with null on re-import
-          const effectiveExpiry = l.expiryDate ?? existing.expiryDate;
-          const diff = computeDiff(
-            {
-              account: existing.account,
-              startDate: existing.startDate,
-              expiryDate: existing.expiryDate,
-              serverId: existing.serverId,
-            },
-            {
-              account: l.account,
-              startDate: l.startDate,
-              expiryDate: effectiveExpiry,
-              serverId,
-            },
-          );
-          if (diff) {
-            await tx.license.update({
-              where: { id: existing.id },
-              data: {
+          if (webManagedSet.has(`License:${existing.id}`)) {
+            stats.licenses.unchanged++;
+          } else {
+            // Do NOT wipe out a user-populated UiPath expiryDate with null on re-import
+            const effectiveExpiry = l.expiryDate ?? existing.expiryDate;
+            const diff = computeDiff(
+              {
+                account: existing.account,
+                startDate: existing.startDate,
+                expiryDate: existing.expiryDate,
+                serverId: existing.serverId,
+              },
+              {
                 account: l.account,
                 startDate: l.startDate,
                 expiryDate: effectiveExpiry,
                 serverId,
-                notes: l.notes,
               },
-            });
-            stats.licenses.updated++;
-          } else {
-            stats.licenses.unchanged++;
+            );
+            if (diff) {
+              await tx.license.update({
+                where: { id: existing.id },
+                data: {
+                  account: l.account,
+                  startDate: l.startDate,
+                  expiryDate: effectiveExpiry,
+                  serverId,
+                  notes: l.notes,
+                },
+              });
+              stats.licenses.updated++;
+            } else {
+              stats.licenses.unchanged++;
+            }
           }
         }
         if (serverId && l.vendor === "UiPath") {
@@ -871,8 +874,8 @@ export async function executeWorkbookImport(
           });
           stats.sftpEndpoints.created++;
         } else if (
-          existing.type !== ep.type ||
-          existing.description !== ep.description
+          !webManagedSet.has(`SftpEndpoint:${existing.id}`) &&
+          (existing.type !== ep.type || existing.description !== ep.description)
         ) {
           await tx.sftpEndpoint.update({
             where: { id: existing.id },
@@ -1309,6 +1312,8 @@ export async function executeWorkbookImport(
           });
           void created;
           stats.robots.created++;
+        } else if (webManagedSet.has(`Robot:${existing.id}`)) {
+          stats.robots.unchanged++;
         } else {
           const exSlots = existing.runSlots.map((s) => s.startMinute).sort((a, b) => a - b);
           const nextSlots = [...r.job.schedule.runSlots].sort((a, b) => a - b);

@@ -9,13 +9,11 @@ import {
   TaskOrigin,
   TaskStatus,
 } from "@prisma/client";
-import { revalidatePath } from "next/cache";
+import { safeRevalidatePath } from "@/lib/revalidate";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
 import { normalizeDate } from "../excel/normalize/dates";
 import { normKey } from "../excel/normalize/text";
-import { getActivePicId } from "../services/active-pic";
-import { recordAuditLog } from "../services/audit";
+import { withAudit } from "../services/audit";
 import { recomputeProjectRollup } from "../services/reconciler-service";
 import type { ActionResult } from "./project-actions";
 
@@ -45,7 +43,6 @@ export async function createTaskAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid task input" };
   }
   const input = parsed.data;
-  const actorId = await getActivePicId();
 
   const status =
     input.progressPct >= 100
@@ -54,7 +51,7 @@ export async function createTaskAction(
         ? TaskStatus.IN_PROGRESS
         : TaskStatus.TODO;
 
-  const created = await prisma.$transaction(async (tx) => {
+  const created = await withAudit(async (tx) => {
     const project = await tx.project.findUniqueOrThrow({
       where: { id: input.projectId },
       include: { timelines: true },
@@ -90,12 +87,13 @@ export async function createTaskAction(
       },
     });
 
-    await recordAuditLog(tx, {
+    await recomputeProjectRollup(tx, project.id);
+
+    return {
       entityType: "ToDoTask",
       entityId: task.id,
       action: AuditAction.CREATE,
       source: ChangeSource.WEB,
-      changedById: actorId,
       after: {
         taskTitle: task.taskTitle,
         projectId: task.projectId,
@@ -103,13 +101,11 @@ export async function createTaskAction(
         status: task.status,
         progressPct: task.progressPct,
       },
-    });
-
-    await recomputeProjectRollup(tx, project.id);
-    return task;
+      result: task,
+    };
   });
 
-  revalidatePath("/", "layout");
+  safeRevalidatePath("/", "layout");
   return { ok: true, data: { id: created.id } };
 }
 
@@ -135,9 +131,8 @@ export async function updateTaskAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid task update" };
   }
   const { id, ...patch } = parsed.data;
-  const actorId = await getActivePicId();
 
-  await prisma.$transaction(async (tx) => {
+  await withAudit(async (tx) => {
     const before = await tx.toDoTask.findUniqueOrThrow({ where: { id } });
 
     const data: Record<string, unknown> = { manualWebOverride: true };
@@ -176,13 +171,13 @@ export async function updateTaskAction(
     }
 
     const after = await tx.toDoTask.update({ where: { id }, data });
+    await recomputeProjectRollup(tx, before.projectId);
 
-    await recordAuditLog(tx, {
+    return {
       entityType: "ToDoTask",
       entityId: id,
       action: AuditAction.UPDATE,
       source: ChangeSource.WEB,
-      changedById: actorId,
       before: {
         taskTitle: before.taskTitle,
         picId: before.picId,
@@ -201,31 +196,36 @@ export async function updateTaskAction(
         dueDate: after.dueDate,
         progressPct: after.progressPct,
       },
-    });
-
-    await recomputeProjectRollup(tx, before.projectId);
+      result: undefined,
+    };
   });
 
-  revalidatePath("/", "layout");
+  safeRevalidatePath("/", "layout");
   return { ok: true };
 }
 
+const deleteTaskIdSchema = z.string().min(1, "Task ID is required");
+
 export async function deleteTaskAction(id: string): Promise<ActionResult> {
-  const actorId = await getActivePicId();
-  await prisma.$transaction(async (tx) => {
-    const before = await tx.toDoTask.findUnique({ where: { id } });
-    if (!before) return;
-    await tx.toDoTask.delete({ where: { id } });
-    await recordAuditLog(tx, {
+  const parsed = deleteTaskIdSchema.safeParse(id);
+  if (!parsed.success) {
+    return { ok: false, error: "Invalid task ID" };
+  }
+
+  await withAudit(async (tx) => {
+    const before = await tx.toDoTask.findUniqueOrThrow({ where: { id: parsed.data } });
+    await tx.toDoTask.delete({ where: { id: parsed.data } });
+    await recomputeProjectRollup(tx, before.projectId);
+
+    return {
       entityType: "ToDoTask",
-      entityId: id,
+      entityId: parsed.data,
       action: AuditAction.DELETE,
       source: ChangeSource.WEB,
-      changedById: actorId,
       before: { taskTitle: before.taskTitle, projectId: before.projectId },
-    });
-    await recomputeProjectRollup(tx, before.projectId);
+      result: undefined,
+    };
   });
-  revalidatePath("/", "layout");
+  safeRevalidatePath("/", "layout");
   return { ok: true };
 }

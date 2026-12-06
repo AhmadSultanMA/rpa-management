@@ -1,20 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
-import { ACTIVE_PIC_COOKIE } from "../services/active-pic";
+import { LOCAL_ADMIN_ACTOR_ID } from "../services/active-pic";
 
-export async function setActivePicAction(picId: string): Promise<{ ok: boolean }> {
-  const store = await cookies();
-  if (!picId) {
-    store.delete(ACTIVE_PIC_COOKIE);
-  } else {
-    store.set(ACTIVE_PIC_COOKIE, picId, {
-      path: "/",
-      maxAge: 60 * 60 * 24 * 30,
-      sameSite: "lax",
-    });
-  }
+/** Kept as a safe no-op compatibility stub; Local Admin actor is resolved automatically. */
+export async function setActivePicAction(): Promise<{ ok: boolean; actorId: string }> {
   revalidatePath("/", "layout");
-  return { ok: true };
+  return { ok: true, actorId: LOCAL_ADMIN_ACTOR_ID };
 }
