@@ -7,9 +7,12 @@ import {
   BotIcon,
   CalendarClockIcon,
   CheckCircle2Icon,
+  DownloadIcon,
   FolderKanbanIcon,
+  PrinterIcon,
   ShieldAlertIcon,
 } from "lucide-react";
+import { LifecycleChart } from "@/components/dashboard/lifecycle-chart";
 import { WorkloadChart } from "@/components/dashboard/workload-chart";
 import {
   LicenseHealthBadge,
@@ -44,15 +47,32 @@ async function DashboardContent({
             Real-time portfolio health across Master Projects, PIC Workload, Bot Operations &amp; Licenses
           </p>
         </div>
-        {kpis.unregisteredProjects > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {kpis.unregisteredProjects > 0 && (
+            <Link
+              href="/projects"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+            >
+              <AlertTriangleIcon className="size-3.5" />
+              {kpis.unregisteredProjects} Unregistered Projects
+            </Link>
+          )}
           <Link
-            href="/projects"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+            href="/reports/print/weekly-digest"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-2.5 text-xs font-medium hover:bg-muted"
           >
-            <AlertTriangleIcon className="size-3.5" />
-            {kpis.unregisteredProjects} Unregistered To-Do / Timeline Projects — Review in Master Projects
+            <PrinterIcon className="size-3.5" />
+            Weekly Digest PDF
           </Link>
-        )}
+          <Link
+            href="/api/export/workbook"
+            prefetch={false}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/85"
+          >
+            <DownloadIcon className="size-3.5" />
+            Export .xlsx Snapshot
+          </Link>
+        </div>
       </div>
 
       {/* KPI Cards */}
@@ -157,6 +177,7 @@ async function DashboardContent({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5">
+            <LifecycleChart data={data.lifecycleBreakdown} />
             {data.lifecycleBreakdown.map((row) => (
               <div
                 key={row.status}

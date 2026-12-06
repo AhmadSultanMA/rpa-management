@@ -4,6 +4,7 @@ import {
   AuditAction,
   ChangeSource,
   ConflictState,
+  ImportMode,
   PhaseType,
   Prisma,
 } from "@prisma/client";
@@ -26,6 +27,13 @@ export async function uploadExcelAction(
   try {
     const file = formData.get("file");
     const dryRun = formData.get("dryRun") === "true";
+    const modeRaw = formData.get("mode");
+    const mode =
+      modeRaw === "ROUNDTRIP"
+        ? ImportMode.ROUNDTRIP
+        : modeRaw === "REIMPORT"
+          ? ImportMode.REIMPORT
+          : undefined;
     if (!(file instanceof File) || file.size === 0) {
       return { ok: false, error: "Please choose a valid .xlsx workbook" };
     }
@@ -35,6 +43,7 @@ export async function uploadExcelAction(
 
     const result = await importWorkbookFromBuffer(prisma, buffer, file.name, {
       dryRun,
+      mode,
       actorPicId,
     });
     if (!dryRun) {

@@ -10,7 +10,7 @@ import {
 import { cleanLine } from "./text";
 
 export function parseLifecycleStatus(value: unknown): LifecycleStatus {
-  const s = (cleanLine(value) ?? "").toLowerCase();
+  const s = (cleanLine(value) ?? "").toLowerCase().replace(/_/g, " ");
   if (!s || s === "not started") return LifecycleStatus.NOT_STARTED;
   if (s.includes("fs meeting")) return LifecycleStatus.FS_MEETING;
   if (s.includes("waiting cr")) return LifecycleStatus.WAITING_CR;
@@ -27,7 +27,7 @@ export function parseLifecycleStatus(value: unknown): LifecycleStatus {
 }
 
 export function parsePriority(value: unknown): Priority {
-  const s = (cleanLine(value) ?? "").toLowerCase();
+  const s = (cleanLine(value) ?? "").toLowerCase().replace(/_/g, " ");
   if (!s) return Priority.MEDIUM;
   if (s.includes("non active") || s.includes("non-active") || s === "inactive") {
     return Priority.NON_ACTIVE;
@@ -39,7 +39,7 @@ export function parsePriority(value: unknown): Priority {
 }
 
 export function parsePhaseStatus(value: unknown): PhaseStatus {
-  const s = (cleanLine(value) ?? "").toLowerCase();
+  const s = (cleanLine(value) ?? "").toLowerCase().replace(/_/g, " ");
   if (!s || s === "none") return PhaseStatus.NONE;
   if (s === "done" || s === "completed") return PhaseStatus.DONE;
   if (s.includes("hold")) return PhaseStatus.ON_HOLD;
@@ -93,7 +93,7 @@ export function deriveTaskStatus(
 }
 
 export function parseEnvironment(value: unknown): Environment {
-  const s = (cleanLine(value) ?? "").toLowerCase();
+  const s = (cleanLine(value) ?? "").toLowerCase().replace(/_/g, " ");
   if (s.includes("pc local") || s.includes("dekstop") || s.includes("desktop")) {
     return Environment.PC_LOCAL;
   }
@@ -104,7 +104,7 @@ export function parseEnvironment(value: unknown): Environment {
 }
 
 export function parseNodeStatus(value: unknown): NodeStatus {
-  const s = (cleanLine(value) ?? "").toLowerCase();
+  const s = (cleanLine(value) ?? "").toLowerCase().replace(/_/g, " ");
   if (!s || s === "active") return NodeStatus.ACTIVE;
   if (s.includes("non active") || s.includes("non-active") || s === "inactive") {
     return NodeStatus.NON_ACTIVE;

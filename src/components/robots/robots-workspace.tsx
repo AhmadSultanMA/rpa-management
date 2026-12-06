@@ -14,6 +14,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { DayMatrix } from "@/components/robots/day-matrix";
 import { BotStatusBadge, LifecycleBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -325,6 +326,25 @@ export function RobotsWorkspace({
           </div>
         )}
       </div>
+
+      {/* 24-Hour WIB Scheduler Matrix per Server IP */}
+      <DayMatrix
+        robots={robots.map((r) => ({
+          id: r.id,
+          robotName: r.robotName,
+          serverId: r.serverId,
+          serverIp: r.serverIp,
+          serverHostname: r.serverHostname,
+          serverDisplayName: r.serverDisplayName,
+          operationalStatus: r.operationalStatus,
+          scheduleFrequency: r.scheduleFrequency,
+          activeDays: r.activeDays,
+          durationMinutes: r.durationMinutes,
+          runSlots: r.runSlots,
+          scheduleText: r.scheduleText,
+        }))}
+        mode={collisionMode}
+      />
 
       {/* Jobs Table */}
       <div className="overflow-hidden rounded-xl border bg-card">

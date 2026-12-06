@@ -1,11 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
 import { ConflictState } from "@prisma/client";
 import {
   CheckIcon,
+  DownloadIcon,
   FileSpreadsheetIcon,
   HistoryIcon,
+  PrinterIcon,
   ShieldQuestionIcon,
   UploadIcon,
   XIcon,
@@ -75,6 +78,9 @@ export function SyncWorkspace({
   auditLogs: AuditLogDto[];
 }) {
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const [importMode, setImportMode] = useState<"AUTO" | "REIMPORT" | "ROUNDTRIP">(
+    "AUTO",
+  );
   const [preview, setPreview] = useState<ImportExecutionResult | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -88,6 +94,9 @@ export function SyncWorkspace({
       const fd = new FormData();
       fd.set("file", file);
       fd.set("dryRun", String(dryRun));
+      if (importMode !== "AUTO") {
+        fd.set("mode", importMode);
+      }
       const res = await uploadExcelAction(fd);
       if (!res.ok || !res.data) {
         toast.error(res.error ?? "Import failed");
@@ -108,11 +117,91 @@ export function SyncWorkspace({
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">
-          Excel Sync, Conflict Review &amp; Audit Trail
+          Excel Sync, Reporting Export &amp; Audit Trail
         </h1>
         <p className="text-xs text-muted-foreground">
-          Idempotent workbook ingestion with dry-run diff preview, manual override protection &amp; field-level audit logs
+          6-sheet round-trip .xlsx snapshot export, print-ready executive reports, dry-run diff preview &amp; field-level audit logs
         </p>
+      </div>
+
+      {/* Export & Executive Reports Hub (Skill rpa-reporting-export §2) */}
+      <div className="grid gap-3 md:grid-cols-3">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">
+              1. Full Workbook Snapshot (.xlsx)
+            </CardTitle>
+            <CardDescription className="text-xs">
+              6 sheets (<code>Manage RPA</code>, <code>Ongoing Timeline</code>, <code>To Do List RPA</code>, <code>Manage Robot</code>, <code>IP RPA</code>, <code>Executive Summary &amp; Alerts</code>) + hidden <code>System_Record_ID</code>
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Link
+              href="/api/export/workbook"
+              prefetch={false}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/85"
+            >
+              <DownloadIcon className="size-3.5" />
+              Download .xlsx Snapshot
+            </Link>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">
+              2. Weekly PIC &amp; Project Digest
+            </CardTitle>
+            <CardDescription className="text-xs">
+              7-day phase transitions, blocked/at-risk tasks per PIC &amp; 14-day Go-Live schedule
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-2">
+            <Link
+              href="/reports/print/weekly-digest"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/85"
+            >
+              <PrinterIcon className="size-3.5" />
+              Print / Save PDF
+            </Link>
+            <Link
+              href="/api/export/weekly-digest"
+              prefetch={false}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium hover:bg-muted"
+            >
+              <DownloadIcon className="size-3.5" />
+              .md
+            </Link>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">
+              3. Infra &amp; License Compliance
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Server inventory by environment, slot utilization per IP &amp; 30/60/90d license renewals
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-2">
+            <Link
+              href="/reports/print/compliance"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/85"
+            >
+              <PrinterIcon className="size-3.5" />
+              Print / Save PDF
+            </Link>
+            <Link
+              href="/api/export/compliance"
+              prefetch={false}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium hover:bg-muted"
+            >
+              <DownloadIcon className="size-3.5" />
+              .md
+            </Link>
+          </CardContent>
+        </Card>
       </div>
 
       {/* Upload & Preview Card */}
@@ -134,6 +223,22 @@ export function SyncWorkspace({
               accept=".xlsx,.xlsm"
               className="rounded-lg border bg-background px-2.5 py-1.5 text-xs file:mr-2 file:rounded file:border-0 file:bg-muted file:px-2 file:py-1 file:text-xs file:font-medium"
             />
+            <select
+              aria-label="Excel import mode"
+              value={importMode}
+              onChange={(e) =>
+                setImportMode(
+                  e.target.value as "AUTO" | "REIMPORT" | "ROUNDTRIP",
+                )
+              }
+              className="h-8 rounded-lg border bg-background px-2 text-xs"
+            >
+              <option value="AUTO">Auto-Detect (Source or Round-Trip)</option>
+              <option value="ROUNDTRIP">
+                Round-Trip Snapshot (System_Record_ID)
+              </option>
+              <option value="REIMPORT">Legacy Source Workbook</option>
+            </select>
             <Button
               variant="outline"
               size="sm"

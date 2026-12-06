@@ -38,6 +38,10 @@ import { parseToDoListSheet } from "./parsers/todo-list";
 import { PicResolver } from "./resolve/pic-resolver";
 import { ProjectResolver } from "./resolve/project-resolver";
 import {
+  executeRoundTripImport,
+  isRoundTripWorkbook,
+} from "./roundtrip-importer";
+import {
   LoadedWorkbook,
   loadWorkbookFromBuffer,
   loadWorkbookFromFile,
@@ -139,6 +143,9 @@ export async function executeWorkbookImport(
   wb: LoadedWorkbook,
   options: RunImportOptions = {},
 ): Promise<ImportExecutionResult> {
+  if (options.mode === ImportMode.ROUNDTRIP || isRoundTripWorkbook(wb)) {
+    return executeRoundTripImport(prisma, wb, options);
+  }
   const dryRun = options.dryRun ?? false;
   const now = options.referenceDate ?? new Date();
 

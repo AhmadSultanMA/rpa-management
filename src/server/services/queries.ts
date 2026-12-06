@@ -384,6 +384,7 @@ export async function getTimelineData(filters: GlobalFilters) {
         project: { select: { id: true, projectCode: true, projectName: true, lifecycleStatus: true } },
         pic: { select: { id: true, fullName: true, team: true } },
         baselinePic: { select: { id: true, fullName: true } },
+        timeline: { select: { id: true, phase: true, endDate: true, datesLocked: true } },
       },
       orderBy: [{ startDate: "asc" }, { dueDate: "asc" }],
     }),
@@ -441,6 +442,7 @@ export async function getTimelineData(filters: GlobalFilters) {
             : highLoadDays > 0
               ? ("High Load" as const)
               : ("Normal" as const),
+        dailyLoads: daily,
         tasks: picTasks.map((t) => {
           const daysDelta = t.dueDate ? daysBetween(today, t.dueDate) : null;
           let barHealth: "Completed" | "Overdue" | "Approaching" | "On Track" = "On Track";
@@ -461,6 +463,10 @@ export async function getTimelineData(filters: GlobalFilters) {
             dueDate: toIsoDate(t.dueDate),
             baselineStart: toIsoDate(t.baselineStart),
             baselineEnd: toIsoDate(t.baselineEnd),
+            baselinePicName: t.baselinePic?.fullName ?? null,
+            timelineId: t.timeline?.id ?? null,
+            phaseName: t.timeline?.phase ?? null,
+            phaseEndDate: toIsoDate(t.timeline?.endDate),
             isRebaselined: t.isRebaselined,
             scheduleWarning: t.scheduleWarning,
             origin: t.origin,

@@ -16,6 +16,7 @@ import {
   ServerIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { DayMatrix } from "@/components/robots/day-matrix";
 import {
   BotStatusBadge,
   CapacityLevelBadge,
@@ -411,6 +412,25 @@ export function InfraWorkspace({
                   {selectedServer.site ?? ENV_LABELS[selectedServer.environment]}
                 </SheetDescription>
               </SheetHeader>
+
+              {selectedServer.robots.length > 0 && (
+                <DayMatrix
+                  compact
+                  mode="WHAT_IF"
+                  robots={selectedServer.robots.map((r) => ({
+                    id: r.id,
+                    robotName: r.robotName,
+                    serverId: selectedServer.id,
+                    serverIp: selectedServer.ipAddress,
+                    serverHostname: selectedServer.hostname,
+                    serverDisplayName: selectedServer.displayName,
+                    operationalStatus: r.operationalStatus,
+                    durationMinutes: r.durationMinutes,
+                    runSlots: r.runSlots,
+                    scheduleText: r.scheduleText,
+                  }))}
+                />
+              )}
 
               <div className="space-y-2">
                 <h3 className="text-xs font-semibold">

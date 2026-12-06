@@ -250,50 +250,82 @@ export function TasksWorkspace({
       </form>
 
       {view === "grid" ? (
-        <div className="space-y-4">
-          {groups.map((grp) => (
-            <div
-              key={grp.key}
-              className="overflow-hidden rounded-xl border bg-card"
-            >
-              <div className="border-b bg-muted/35 px-3 py-2 text-xs font-semibold">
-                {grp.title}
+        tasks.length === 0 ? (
+          <div className="rounded-xl border bg-card py-12 text-center text-xs text-muted-foreground">
+            No PIC tasks match active filters. Use Quick Add above to create one.
+          </div>
+        ) : (
+          <div
+            className="space-y-4"
+            onKeyDown={(e) => {
+              // Spreadsheet keyboard navigation: Alt+ArrowDown / Alt+ArrowUp moves focus vertically in the same column
+              if (!e.altKey || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) {
+                return;
+              }
+              const target = e.target as HTMLElement;
+              const col = target.getAttribute("data-grid-col");
+              if (!col) return;
+              const allInCol = Array.from(
+                e.currentTarget.querySelectorAll<HTMLElement>(
+                  `[data-grid-col="${col}"]`,
+                ),
+              );
+              const idx = allInCol.indexOf(target);
+              if (idx < 0) return;
+              const nextIdx = e.key === "ArrowDown" ? idx + 1 : idx - 1;
+              if (nextIdx >= 0 && nextIdx < allInCol.length) {
+                e.preventDefault();
+                allInCol[nextIdx].focus();
+              }
+            }}
+          >
+            <p className="text-[11px] text-muted-foreground">
+              Keyboard tip: press <kbd className="rounded border bg-muted px-1 font-mono">Alt + ↑/↓</kbd> inside any cell to move across rows in the same column, or <kbd className="rounded border bg-muted px-1 font-mono">Enter</kbd> to commit edits.
+            </p>
+            {groups.map((grp) => (
+              <div
+                key={grp.key}
+                className="overflow-hidden rounded-xl border bg-card"
+              >
+                <div className="border-b bg-muted/35 px-3 py-2 text-xs font-semibold">
+                  {grp.title}
+                </div>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="text-xs">Task &amp; Project</TableHead>
+                      <TableHead className="text-xs">PIC</TableHead>
+                      <TableHead className="text-xs">Priority</TableHead>
+                      <TableHead className="text-xs">Start → Target</TableHead>
+                      <TableHead className="w-48 text-xs">
+                        Progress (Slider)
+                      </TableHead>
+                      <TableHead className="text-xs">Status</TableHead>
+                      <TableHead className="w-10 text-xs" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {grp.items.map((t) => (
+                      <TaskGridRow
+                        key={t.id}
+                        task={t}
+                        pics={pics}
+                        disabled={isPending}
+                        onPatch={(patch) => patchTask(t.id, patch)}
+                        onDelete={() => {
+                          startTransition(async () => {
+                            await deleteTaskAction(t.id);
+                            toast.success("Task deleted");
+                          });
+                        }}
+                      />
+                    ))}
+                  </TableBody>
+                </Table>
               </div>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="text-xs">Task &amp; Project</TableHead>
-                    <TableHead className="text-xs">PIC</TableHead>
-                    <TableHead className="text-xs">Priority</TableHead>
-                    <TableHead className="text-xs">Start → Target</TableHead>
-                    <TableHead className="w-48 text-xs">
-                      Progress (Slider)
-                    </TableHead>
-                    <TableHead className="text-xs">Status</TableHead>
-                    <TableHead className="w-10 text-xs" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {grp.items.map((t) => (
-                    <TaskGridRow
-                      key={t.id}
-                      task={t}
-                      pics={pics}
-                      disabled={isPending}
-                      onPatch={(patch) => patchTask(t.id, patch)}
-                      onDelete={() => {
-                        startTransition(async () => {
-                          await deleteTaskAction(t.id);
-                          toast.success("Task deleted");
-                        });
-                      }}
-                    />
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )
       ) : (
         <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-5">
           {STATUS_COLUMNS.map((st) => {
@@ -377,7 +409,24 @@ function TaskGridRow({
   return (
     <TableRow className="hover:bg-muted/35">
       <TableCell className="max-w-xs py-2">
-        <div className="font-medium text-xs leading-snug">{task.taskTitle}</div>
+        <input
+          type="text"
+          data-grid-col="title"
+          defaultValue={task.taskTitle}
+          key={`title-${task.id}-${task.taskTitle}`}
+          disabled={disabled}
+          aria-label={`Task title for ${task.taskTitle}`}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          }}
+          onBlur={(e) => {
+            const v = e.target.value.trim();
+            if (v.length >= 2 && v !== task.taskTitle) {
+              onPatch({ taskTitle: v });
+            }
+          }}
+          className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-xs font-medium outline-none hover:border-border focus:border-ring focus:bg-background"
+        />
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
           <span className="font-mono">{task.projectCode}</span>
           {task.isRebaselined && (
@@ -403,6 +452,7 @@ function TaskGridRow({
 
       <TableCell className="py-2">
         <select
+          data-grid-col="pic"
           aria-label={`PIC for ${task.taskTitle}`}
           value={task.picId ?? ""}
           disabled={disabled}
@@ -420,6 +470,7 @@ function TaskGridRow({
 
       <TableCell className="py-2">
         <select
+          data-grid-col="priority"
           aria-label={`Priority for ${task.taskTitle}`}
           value={task.priority}
           disabled={disabled}
@@ -438,9 +489,13 @@ function TaskGridRow({
         <div className="flex items-center gap-1">
           <input
             type="date"
+            data-grid-col="start"
             defaultValue={task.startDate ?? ""}
             key={`s-${task.id}-${task.startDate}`}
             disabled={disabled}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            }}
             onBlur={(e) => {
               if ((e.target.value || null) !== task.startDate) {
                 onPatch({ startDate: e.target.value || null });
@@ -451,9 +506,13 @@ function TaskGridRow({
           <span className="text-muted-foreground">→</span>
           <input
             type="date"
+            data-grid-col="due"
             defaultValue={task.dueDate ?? ""}
             key={`d-${task.id}-${task.dueDate}`}
             disabled={disabled}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            }}
             onBlur={(e) => {
               if ((e.target.value || null) !== task.dueDate) {
                 onPatch({ dueDate: e.target.value || null });
@@ -468,12 +527,21 @@ function TaskGridRow({
         <div className="flex items-center gap-2">
           <input
             type="range"
+            data-grid-col="progress"
             min={0}
             max={100}
             step={5}
             value={pct}
             disabled={disabled}
             onChange={(e) => setPct(Number(e.target.value))}
+            onKeyUp={(e) => {
+              if (
+                (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Enter") &&
+                pct !== task.progressPct
+              ) {
+                onPatch({ progressPct: pct });
+              }
+            }}
             onMouseUp={() => {
               if (pct !== task.progressPct) onPatch({ progressPct: pct });
             }}
@@ -491,6 +559,7 @@ function TaskGridRow({
 
       <TableCell className="py-2">
         <select
+          data-grid-col="status"
           aria-label={`Status for ${task.taskTitle}`}
           value={task.status}
           disabled={disabled}
