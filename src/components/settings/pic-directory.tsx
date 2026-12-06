@@ -401,7 +401,7 @@ export function PicDirectory({ pics }: { pics: PicDirectoryItemDto[] }) {
                 minLength={2}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g. Rizky Pratama"
+                placeholder="e.g. Irza"
               />
             </div>
 
@@ -411,7 +411,7 @@ export function PicDirectory({ pics }: { pics: PicDirectoryItemDto[] }) {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="rizky.pratama@bankbsi.co.id"
+                placeholder="irza@bankbsi.co.id"
               />
             </div>
 
