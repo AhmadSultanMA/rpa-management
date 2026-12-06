@@ -60,3 +60,6 @@ desktop.ini
 
 # ---- vercel
 .vercel
+
+# ---- package lock
+package-lock.json
