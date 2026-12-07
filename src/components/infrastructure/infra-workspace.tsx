@@ -14,6 +14,9 @@ import {
 import {
   AlertTriangleIcon,
   BotIcon,
+  ChevronRightIcon,
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
   ClockIcon,
   CpuIcon,
   HardDriveIcon,
@@ -270,6 +273,9 @@ export function InfraWorkspace({
 }) {
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
+  const [expandedBotServers, setExpandedBotServers] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [isPending, startTransition] = useTransition();
 
   // ── Server Modal & Delete State ──
@@ -448,6 +454,29 @@ export function InfraWorkspace({
   const visibleServers = servers.filter(
     (s) => roleFilter === "ALL" || s.role === roleFilter,
   );
+  const botTimelineServers = servers.filter(
+    (s) =>
+      s.role === "ROBOT_UNATTENDED" ||
+      s.role === "ROBOT_ATTENDED" ||
+      s.robots.length > 0,
+  );
+  const allBotServersExpanded =
+    botTimelineServers.length > 0 &&
+    botTimelineServers.every((s) => expandedBotServers.has(s.id));
+  const allBotServersCollapsed = expandedBotServers.size === 0;
+
+  const toggleBotServer = (serverId: string) => {
+    setExpandedBotServers((prev) => {
+      const next = new Set(prev);
+      if (next.has(serverId)) {
+        next.delete(serverId);
+      } else {
+        next.add(serverId);
+      }
+      return next;
+    });
+  };
+
   const selectedServer =
     servers.find((s) => s.id === selectedServerId) ?? null;
 
@@ -875,28 +904,67 @@ export function InfraWorkspace({
         </TabsContent>
 
         {/* 1B. 1 SERVER -> 1 BOT -> MANY JOBS + 24H FREE / IDLE SLOT MAP */}
-        <TabsContent value="bot-map" className="space-y-4 pt-3">
+        <TabsContent value="bot-map" className="space-y-3 pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
               Struktur terpadu <strong>1 Server — 1 Bot Runner — Banyak Jobs</strong> menggunakan mesin FIFO 24 jam (1.440 menit/hari), lengkap dengan register/edit bot &amp; pemetaan slot kosong.
             </p>
-            <Button size="sm" onClick={() => openCreateBot()}>
-              <PlusIcon className="size-4" />
-              Register Bot Job
-            </Button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={allBotServersExpanded || botTimelineServers.length === 0}
+                onClick={() =>
+                  setExpandedBotServers(
+                    new Set(botTimelineServers.map((s) => s.id)),
+                  )
+                }
+              >
+                <ChevronsUpDownIcon className="size-3.5" />
+                Expand All
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={allBotServersCollapsed}
+                onClick={() => setExpandedBotServers(new Set())}
+              >
+                <ChevronsDownUpIcon className="size-3.5" />
+                Collapse All
+              </Button>
+              <Button size="sm" onClick={() => openCreateBot()}>
+                <PlusIcon className="size-4" />
+                Register Bot Job
+              </Button>
+            </div>
           </div>
 
-          <div className="space-y-3">
-            {servers
-              .filter((s) => s.role === "ROBOT_UNATTENDED" || s.role === "ROBOT_ATTENDED" || s.robots.length > 0)
-              .map((srv) => {
-                const tl = srv.botTimeline;
-                return (
-                  <Card key={srv.id}>
-                    <CardHeader className="pb-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+          <div className="space-y-2.5">
+            {botTimelineServers.map((srv) => {
+              const tl = srv.botTimeline;
+              const isExpanded = expandedBotServers.has(srv.id);
+              return (
+                <Card key={srv.id} size="sm" className="transition hover:border-primary/40">
+                  <CardHeader
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleBotServer(srv.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        toggleBotServer(srv.id);
+                      }
+                    }}
+                    className={`cursor-pointer select-none ${isExpanded ? "border-b pb-3" : ""}`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <ChevronRightIcon
+                          className={`size-4 shrink-0 text-muted-foreground transition-transform duration-150 ${isExpanded ? "rotate-90 text-foreground" : ""}`}
+                        />
+                        <div className="min-w-0">
+                          <CardTitle className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                             <span>{srv.displayName}</span>
                             <span className="text-muted-foreground">→</span>
                             <span className="rounded bg-teal-500/15 px-2 py-0.5 font-mono text-xs text-teal-700 dark:text-teal-300">
@@ -907,26 +975,32 @@ export function InfraWorkspace({
                             {srv.ipAddress} • {srv.hostname} • {srv.robots.length} jobs
                           </CardDescription>
                         </div>
-
-                        <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
-                          <span>
-                            Used: <strong>{tl.usedMinutes}m</strong> ({tl.utilizationPct24h}%)
-                          </span>
-                          <span className="text-[#00A39D]">
-                            Free: <strong>{tl.freeMinutes}m</strong> ({tl.freePct24h}%)
-                          </span>
-                          <CapacityLevelBadge level={srv.capacity.level} />
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            onClick={() => openCreateBot(srv.id)}
-                          >
-                            <PlusIcon className="size-3" /> Add Job
-                          </Button>
-                        </div>
                       </div>
-                    </CardHeader>
 
+                      <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
+                        <span>
+                          Used: <strong>{tl.usedMinutes}m</strong> ({tl.utilizationPct24h}%)
+                        </span>
+                        <span className="text-[#00A39D]">
+                          Free: <strong>{tl.freeMinutes}m</strong> ({tl.freePct24h}%)
+                        </span>
+                        <CapacityLevelBadge level={srv.capacity.level} />
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCreateBot(srv.id);
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        >
+                          <PlusIcon className="size-3" /> Add Job
+                        </Button>
+                      </div>
+                    </div>
+                  </CardHeader>
+
+                  {isExpanded && (
                     <CardContent className="space-y-3">
                       {srv.robots.length > 0 && (
                         <DayMatrix
@@ -1061,9 +1135,10 @@ export function InfraWorkspace({
                         </div>
                       </div>
                     </CardContent>
-                  </Card>
-                );
-              })}
+                  )}
+                </Card>
+              );
+            })}
           </div>
         </TabsContent>
 
