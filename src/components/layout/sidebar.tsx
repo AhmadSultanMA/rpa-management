@@ -3,9 +3,6 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
-  BotIcon,
-  CalendarRangeIcon,
-  CheckSquareIcon,
   FolderKanbanIcon,
   LayoutDashboardIcon,
   RefreshCwIcon,
@@ -27,27 +24,6 @@ export const NAV_ITEMS = [
     label: "Master Projects",
     shortLabel: "Manage RPA",
     icon: FolderKanbanIcon,
-    preserveFilters: true,
-  },
-  {
-    href: "/tasks",
-    label: "PIC Workspace & To-Do",
-    shortLabel: "To-Do List",
-    icon: CheckSquareIcon,
-    preserveFilters: true,
-  },
-  {
-    href: "/timeline",
-    label: "PIC Timeline & Capacity",
-    shortLabel: "Ongoing Timeline",
-    icon: CalendarRangeIcon,
-    preserveFilters: true,
-  },
-  {
-    href: "/robots",
-    label: "Bot Scheduler & Ops",
-    shortLabel: "Manage Robot",
-    icon: BotIcon,
     preserveFilters: true,
   },
   {

@@ -15,7 +15,7 @@ async function TasksContent({
 }) {
   await connection();
   const filters = parseGlobalFilters(await searchParams);
-  const { tasks, projects, pics } = await getTasksData(filters);
+  const { tasks, projects } = await getTasksData(filters);
 
   const rows: TaskRowDto[] = tasks.map((t) => ({
     id: t.id,
@@ -23,8 +23,8 @@ async function TasksContent({
     projectId: t.project.id,
     projectCode: t.project.projectCode,
     projectName: t.project.projectName,
-    picId: t.pic?.id ?? null,
-    picName: t.pic?.fullName ?? null,
+    picId: t.project.leadPicId ?? t.pic?.id ?? null,
+    picName: t.project.leadPic?.fullName ?? t.pic?.fullName ?? null,
     baselinePicName: t.baselinePic?.fullName ?? null,
     priority: t.priority,
     status: t.status,
@@ -33,7 +33,6 @@ async function TasksContent({
     baselineStart: toIsoDate(t.baselineStart),
     baselineEnd: toIsoDate(t.baselineEnd),
     isRebaselined: t.isRebaselined,
-    progressPct: t.progressPct,
     lastActivity: t.lastActivity,
     blockerNotes: t.blockerNotes,
     scheduleWarning: t.scheduleWarning,
@@ -43,11 +42,12 @@ async function TasksContent({
   return (
     <TasksWorkspace
       tasks={rows}
-      projects={projects}
-      pics={pics.map((p) => ({
+      projects={projects.map((p) => ({
         id: p.id,
-        fullName: p.fullName,
-        team: p.team,
+        projectCode: p.projectCode,
+        projectName: p.projectName,
+        leadPicId: p.leadPicId,
+        leadPicName: p.leadPic?.fullName ?? null,
       }))}
     />
   );

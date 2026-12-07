@@ -207,6 +207,7 @@ model Project {
   interconnection   String?
   requiredSoftware  String?
   productOwnerUnit  String?
+  picUserName       String?
   picUserContact    String?
   picPmoName        String?
   picPmName         String?
@@ -236,14 +237,28 @@ model Project {
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
 
-  aliases   ProjectAlias[]
-  timelines ProjectTimeline[]
-  tasks     ToDoTask[]
-  robots    Robot[]
+  aliases    ProjectAlias[]
+  references ProjectReference[]
+  timelines  ProjectTimeline[]
+  tasks      ToDoTask[]
+  robots     Robot[]
 
   @@index([lifecycleStatus])
   @@index([businessUnit])
   @@index([projectRefCode])
+}
+
+model ProjectReference {
+  id         String   @id @default(cuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  folderName String
+  folderUrl  String
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([projectId, sortOrder])
 }
 
 model ProjectAlias {

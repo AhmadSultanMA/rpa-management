@@ -1,10 +1,19 @@
-import { BotStatus, ScheduleFreq } from "@prisma/client";
+import { BotStatus, Priority, ScheduleFreq } from "@prisma/client";
 import { formatMinutes } from "../../excel/normalize/duration";
 import { DayCode } from "../../excel/normalize/schedule";
+import {
+  buildFleetBotTimelines,
+  expandJobRequestedStarts,
+  TimelineJobInput,
+} from "./robot-timeline";
 
 export interface SchedulableRobot {
   id: string;
   robotName: string;
+  projectId?: string;
+  projectCode?: string;
+  projectName?: string;
+  projectPriority?: Priority;
   serverId: string | null;
   serverIp: string | null;
   serverHostname?: string | null;
@@ -35,115 +44,81 @@ export interface ScheduleCollision {
   summary: string;
 }
 
-const ALL_DAYS: DayCode[] = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
-const BUFFER_MINUTES = 5;
-
-function expandDays(days: DayCode[]): Set<DayCode> {
-  if (!days || days.length === 0 || days.includes("ALL")) {
-    return new Set(ALL_DAYS);
-  }
-  return new Set(days);
-}
-
-function intersectDays(a: DayCode[], b: DayCode[]): DayCode[] {
-  const sa = expandDays(a);
-  const sb = expandDays(b);
-  return ALL_DAYS.filter((d) => sa.has(d) && sb.has(d));
-}
-
-function monthDaysDisjoint(a?: number[] | null, b?: number[] | null): boolean {
-  if (!a || a.length === 0 || !b || b.length === 0) return false;
-  const sb = new Set(b);
-  return !a.some((d) => sb.has(d));
-}
-
-/** Expand explicit runSlots or interval windows (capped cleanly) for collision checks. */
 export function effectiveRunSlots(robot: SchedulableRobot): number[] {
-  if (robot.runSlots.length > 0) return robot.runSlots;
-  if (
-    robot.scheduleFrequency === ScheduleFreq.INTERVAL &&
-    robot.intervalMinutes &&
-    robot.intervalMinutes >= 15 &&
-    robot.windowStartMin !== null &&
-    robot.windowStartMin !== undefined &&
-    robot.windowEndMin !== null &&
-    robot.windowEndMin !== undefined
-  ) {
-    const out: number[] = [];
-    for (let t = robot.windowStartMin; t <= robot.windowEndMin; t += robot.intervalMinutes) {
-      out.push(t);
-    }
-    return out;
-  }
-  return [];
+  return expandJobRequestedStarts({
+    id: robot.id,
+    robotName: robot.robotName,
+    projectId: robot.projectId ?? robot.id,
+    projectCode: robot.projectCode ?? "PRJ",
+    projectName: robot.projectName ?? robot.robotName,
+    projectPriority: robot.projectPriority ?? Priority.MEDIUM,
+    serverId: robot.serverId,
+    serverIp: robot.serverIp,
+    serverHostname: robot.serverHostname ?? null,
+    operationalStatus: robot.operationalStatus,
+    scheduleFrequency: robot.scheduleFrequency,
+    activeDays: robot.activeDays,
+    monthDays: robot.monthDays,
+    intervalMinutes: robot.intervalMinutes,
+    windowStartMin: robot.windowStartMin,
+    windowEndMin: robot.windowEndMin,
+    durationMinutes: robot.durationMinutes,
+    runSlots: robot.runSlots,
+  }).starts;
 }
 
 /**
- * Skill rpa-bot-capacity-guard §2.B:
- * Two robots collide when on the same Server/IP, both active (or planned in WHAT_IF mode),
- * share execution days, and [startA, startA + durA + 5) overlaps [startB, startB + durB + 5).
+ * Evaluates forced collisions using the single unified FIFO timeline engine.
+ * Initial start-time overlaps are resolved sequentially by FIFO (sorted by start -> project priority);
+ * ONLY blocks that exceed 24:00 WIB (1,440 min), job windowEndMin, or next self-run are flagged as collisions.
  */
 export function detectScheduleCollisions(
   robots: SchedulableRobot[],
   mode: "LIVE" | "WHAT_IF" = "LIVE",
 ): ScheduleCollision[] {
-  const eligible = robots.filter((r) => {
-    if (!r.serverIp && !r.serverId) return false;
-    if (mode === "LIVE") return r.operationalStatus === BotStatus.ACTIVE;
-    return (
-      r.operationalStatus === BotStatus.ACTIVE ||
-      r.operationalStatus === BotStatus.PLANNED
-    );
+  const inputs: TimelineJobInput[] = robots.map((r) => ({
+    id: r.id,
+    robotName: r.robotName,
+    projectId: r.projectId ?? r.id,
+    projectCode: r.projectCode ?? "PRJ",
+    projectName: r.projectName ?? r.robotName,
+    projectPriority: r.projectPriority ?? Priority.MEDIUM,
+    serverId: r.serverId,
+    serverIp: r.serverIp,
+    serverHostname: r.serverHostname ?? null,
+    operationalStatus: r.operationalStatus,
+    scheduleFrequency: r.scheduleFrequency,
+    activeDays: r.activeDays,
+    monthDays: r.monthDays,
+    intervalMinutes: r.intervalMinutes,
+    windowStartMin: r.windowStartMin,
+    windowEndMin: r.windowEndMin,
+    durationMinutes: r.durationMinutes,
+    runSlots: r.runSlots,
+  }));
+
+  const timelines = buildFleetBotTimelines(inputs, {
+    includePlanned: mode === "WHAT_IF",
   });
 
-  const byServer = new Map<string, SchedulableRobot[]>();
-  for (const r of eligible) {
-    const key = r.serverIp ?? r.serverId!;
-    const list = byServer.get(key) ?? [];
-    list.push(r);
-    byServer.set(key, list);
-  }
-
   const collisions: ScheduleCollision[] = [];
-
-  for (const [, group] of byServer) {
-    for (let i = 0; i < group.length; i++) {
-      for (let j = i + 1; j < group.length; j++) {
-        const A = group[i];
-        const B = group[j];
-        if (monthDaysDisjoint(A.monthDays, B.monthDays)) continue;
-
-        const sharedDays = intersectDays(A.activeDays, B.activeDays);
-        if (sharedDays.length === 0) continue;
-
-        const slotsA = effectiveRunSlots(A);
-        const slotsB = effectiveRunSlots(B);
-
-        for (const sa of slotsA) {
-          const ea = sa + A.durationMinutes + BUFFER_MINUTES;
-          for (const sb of slotsB) {
-            const eb = sb + B.durationMinutes + BUFFER_MINUTES;
-            if (sa < eb && sb < ea) {
-              const ip = A.serverIp ?? B.serverIp ?? "unknown";
-              collisions.push({
-                serverIp: ip,
-                serverId: A.serverId ?? B.serverId,
-                serverHostname: A.serverHostname ?? B.serverHostname ?? null,
-                robotAId: A.id,
-                robotAName: A.robotName,
-                slotAStart: sa,
-                slotAEnd: ea,
-                robotBId: B.id,
-                robotBName: B.robotName,
-                slotBStart: sb,
-                slotBEnd: eb,
-                sharedDays,
-                summary: `${ip}: "${A.robotName}" (${formatMinutes(sa)}–${formatMinutes(ea)}) overlaps "${B.robotName}" (${formatMinutes(sb)}–${formatMinutes(eb)})`,
-              });
-            }
-          }
-        }
-      }
+  for (const tl of timelines) {
+    for (const fc of tl.forcedCollisions) {
+      collisions.push({
+        serverIp: tl.serverIp,
+        serverId: tl.serverId,
+        serverHostname: tl.serverHostname,
+        robotAId: fc.jobId,
+        robotAName: fc.robotName,
+        slotAStart: fc.effectiveStart,
+        slotAEnd: fc.effectiveEnd,
+        robotBId: fc.jobId,
+        robotBName: fc.robotName,
+        slotBStart: fc.effectiveStart,
+        slotBEnd: fc.effectiveEnd,
+        sharedDays: fc.activeDays,
+        summary: `${tl.serverIp}: "${fc.robotName}" (${formatMinutes(fc.effectiveStart)}–${formatMinutes(fc.effectiveEnd)}) — ${fc.forcedReason ?? "Forced collision"}`,
+      });
     }
   }
 

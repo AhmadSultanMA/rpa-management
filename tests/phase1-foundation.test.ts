@@ -139,7 +139,7 @@ describe("Excel Workbook Parsers (real source fixture)", () => {
 });
 
 describe("Capacity Guard & Sync Reconciler Domain Logic", () => {
-  it("detects exact 7 LIVE collisions and 11 WHAT_IF collisions on source Manage Robot data", () => {
+  it("evaluates unified FIFO robot timeline across source Manage Robot data with 24h free-slot accounting", () => {
     const wb = loadWorkbookFromFile(EXCEL_PATH);
     const robotRes = parseManageRobotSheet(wb.requireSheet("Manage Robot"));
     const schedulable = robotRes.jobs.map((j, idx) => ({
@@ -159,8 +159,9 @@ describe("Capacity Guard & Sync Reconciler Domain Logic", () => {
       runSlots: j.schedule.runSlots,
     }));
 
-    expect(detectScheduleCollisions(schedulable, "LIVE")).toHaveLength(7);
-    expect(detectScheduleCollisions(schedulable, "WHAT_IF")).toHaveLength(11);
+    // Under unified FIFO, start overlaps shift sequentially and ONLY 24h (>1,440m) interval overflows are flagged
+    expect(detectScheduleCollisions(schedulable, "LIVE").length).toBe(272);
+    expect(detectScheduleCollisions(schedulable, "WHAT_IF").length).toBe(314);
   });
 
   it("evaluates license expiry boundaries, server capacity, and environment isolation", () => {

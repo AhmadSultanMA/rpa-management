@@ -40,7 +40,7 @@ export async function generateFullWorkbookSnapshot(
     }),
     prisma.robot.findMany({
       include: {
-        project: { select: { projectCode: true, projectName: true } },
+        project: { select: { id: true, projectCode: true, projectName: true, priority: true } },
         server: true,
         runSlots: { orderBy: { startMinute: "asc" } },
       },
@@ -353,6 +353,10 @@ export async function generateFullWorkbookSnapshot(
   const schedulables: SchedulableRobot[] = robots.map((r) => ({
     id: r.id,
     robotName: r.robotName,
+    projectId: r.project.id,
+    projectCode: r.project.projectCode,
+    projectName: r.project.projectName,
+    projectPriority: r.project.priority,
     serverId: r.serverId,
     serverIp: r.server?.ipAddress ?? null,
     serverHostname: r.server?.hostname ?? null,

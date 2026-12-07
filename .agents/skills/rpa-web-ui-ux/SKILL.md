@@ -11,27 +11,33 @@ description: Panduan arsitektur antarmuka pengguna (UI/UX), sistem desain, pola 
   * **Bukan** rumus backend kalkulasi beban kerja atau deteksi bentrok jadwal (hanya menampilkan hasil state/flag dari `rpa-data-sync-reconciler` dan `rpa-bot-capacity-guard`).
   * **Bukan** struktur skema SQL fisik (ditangani oleh `excel-to-relational-db`).
 
-## 2. Sistem Desain & Warna Semantik (Semantic Tokens)
-Gunakan palet warna konsisten di seluruh modul agar status mudah dipindai secara visual:
+## 2. Sistem Desain & Warna Semantik (Semantic Tokens — Palet BSI)
+Gunakan palet warna Bank Syariah Indonesia (BSI) secara konsisten di seluruh modul:
+* **Brand & Primary Accent:** BSI Tosca (`#00A39D`), Deep Teal (`#006D68`), BSI Gold (`#F7941D`).
 * **Lifecycle Status (`Manage RPA`):**
-  * `Live / Production`: Emerald (`#10B981`)
+  * `Live / Production`: Emerald / Tosca (`#10B981` / `#00A39D`)
   * `SIT & UAT`: Amber (`#F59E0B`)
   * `Development`: Blue (`#3B82F6`)
   * `Ideation`: Slate (`#64748B`)
   * `On-Hold`: Rose (`#F43F5E`)
+* **Timeline Robot (`Manage Robot` & `Infrastructure`):**
+  * `ACTIVE`: BSI Tosca (`#00A39D`)
+  * `PLANNED`: Abu-abu (`Slate #64748B`)
+  * `FORCED_COLLISION`: Merah (`Rose #E11D48`)
 * **Alert & Capacity Badges:**
   * `Normal / On Track`: Hijau lembut
   * `Warning / Expiring H-30 / High Load`: Kuning/Oranye lembut
-  * `Critical / Collision / Overload / Blocked`: Merah tegas dengan ikon peringatan
+  * `Critical / Forced Collision / Overload / Blocked`: Merah tegas dengan ikon peringatan
 
 ## 3. Pola Interaksi & UX Utama (Zero-Friction Workflows)
 1. **Global Cross-Filtering Bar:**
    * Di bagian atas ruang kerja utama, sediakan filter cepat (`Project`, `PIC`, `Environment`, `Status`) yang langsung menyaring tampilan secara konsisten.
-2. **Contextual Slide-Over Drawer (Detail Tanpa Pindah Halaman):**
-   * Klik baris proyek di `Manage RPA` membuka panel samping kanan dengan 4 tab terintegrasi: **Overview**, **PIC Tasks**, **Timeline**, dan **Assigned Robots & IP**.
-   * Klik kartu IP di `IP RPA` membuka daftar robot yang berjalan beserta grafik slot waktu 24 jam pada mesin tersebut.
+2. **Daftar Proyek Ringkas & Halaman Detail Proyek (`/projects` → `/projects/[id]`):**
+   * Daftar `/projects` menampilkan ringkasan (`Main Project / Process` dan `Status`) dan mengarahkan klik item ke halaman detail `/projects/[id]`.
+   * Halaman detail `/projects/[id]` memuat tab **PIC Workspace** (tanpa *progress slider*, mengikuti aturan **1 Project — 1 PIC — Banyak Task**) dan **PIC Timeline** yang tersinkronisasi otomatis.
+   * Pada `/infrastructure`, tampilkan struktur **1 Server → 1 Bot → Banyak Jobs** beserta visualisasi per jam/menit dan peta slot kosong 24 jam (`1.440` menit).
 3. **Interactive Gantt Chart (`Ongoing Timeline`):**
    * Sumbu Y dikelompokkan per **PIC** dengan indikator kapasitas harian di samping nama PIC.
    * Mendukung *zoom level* (`Harian`, `Mingguan`, `Bulanan`) dan *drag-to-reschedule* pada ujung bar jadwal.
 4. **Inline Editing & Keyboard Navigation (`To Do List RPA`):**
-   * Mendukung mode **Kanban Board** (drag-and-drop antar kolom status) dan **Spreadsheet Grid** (klik sel untuk mengubah status, tanggal, atau progres secara instan layaknya Excel).
+   * Mendukung mode **Kanban Board** (drag-and-drop antar kolom status) dan **Spreadsheet Grid** (klik sel untuk mengubah status atau tanggal secara instan tanpa *progress slider*).

@@ -14,8 +14,12 @@ import {
   evaluateServerCapacity,
 } from "../domain/capacity-guard/capacity";
 import {
+  buildFleetBotTimelines,
+  buildServerBotTimeline,
+  TimelineJobInput,
+} from "../domain/capacity-guard/robot-timeline";
+import {
   detectScheduleCollisions,
-  effectiveRunSlots,
   SchedulableRobot,
 } from "../domain/capacity-guard/collision";
 import { evaluateLicenseExpiry } from "../domain/capacity-guard/license";
@@ -98,6 +102,7 @@ function toSchedulable(
   r: {
     id: string;
     robotName: string;
+    projectId?: string;
     serverId: string | null;
     operationalStatus: BotStatus;
     scheduleFrequency: SchedulableRobot["scheduleFrequency"];
@@ -107,6 +112,12 @@ function toSchedulable(
     windowStartMin: number | null;
     windowEndMin: number | null;
     durationMinutes: number;
+    project?: {
+      id: string;
+      projectCode: string;
+      projectName: string;
+      priority?: Prisma.ProjectScalarFieldEnum extends never ? never : import("@prisma/client").Priority;
+    } | null;
     server: { ipAddress: string; hostname: string } | null;
     runSlots: Array<{ startMinute: number }>;
   },
@@ -114,6 +125,10 @@ function toSchedulable(
   return {
     id: r.id,
     robotName: r.robotName,
+    projectId: r.project?.id ?? r.projectId,
+    projectCode: r.project?.projectCode,
+    projectName: r.project?.projectName,
+    projectPriority: r.project?.priority,
     serverId: r.serverId,
     serverIp: r.server?.ipAddress ?? null,
     serverHostname: r.server?.hostname ?? null,
@@ -128,6 +143,57 @@ function toSchedulable(
     windowEndMin: r.windowEndMin,
     durationMinutes: r.durationMinutes,
     runSlots: r.runSlots.map((s) => s.startMinute).sort((a, b) => a - b),
+  };
+}
+
+function toTimelineJobInput(
+  r: {
+    id: string;
+    robotName: string;
+    projectId: string;
+    serverId: string | null;
+    operationalStatus: BotStatus;
+    scheduleFrequency: SchedulableRobot["scheduleFrequency"];
+    activeDays: Prisma.JsonValue;
+    monthDays: Prisma.JsonValue;
+    intervalMinutes: number | null;
+    windowStartMin: number | null;
+    windowEndMin: number | null;
+    durationMinutes: number;
+    scheduleText: string | null;
+    project: {
+      id: string;
+      projectCode: string;
+      projectName: string;
+      priority: import("@prisma/client").Priority;
+    };
+    server: { ipAddress: string; hostname: string; displayName: string } | null;
+    runSlots: Array<{ startMinute: number }>;
+  },
+): TimelineJobInput {
+  return {
+    id: r.id,
+    robotName: r.robotName,
+    projectId: r.project.id,
+    projectCode: r.project.projectCode,
+    projectName: r.project.projectName,
+    projectPriority: r.project.priority,
+    serverId: r.serverId,
+    serverIp: r.server?.ipAddress ?? null,
+    serverHostname: r.server?.hostname ?? null,
+    serverDisplayName: r.server?.displayName ?? null,
+    operationalStatus: r.operationalStatus,
+    scheduleFrequency: r.scheduleFrequency,
+    activeDays: Array.isArray(r.activeDays)
+      ? (r.activeDays as DayCode[])
+      : ["ALL"],
+    monthDays: Array.isArray(r.monthDays) ? (r.monthDays as number[]) : null,
+    intervalMinutes: r.intervalMinutes,
+    windowStartMin: r.windowStartMin,
+    windowEndMin: r.windowEndMin,
+    durationMinutes: r.durationMinutes,
+    runSlots: r.runSlots.map((s) => s.startMinute).sort((a, b) => a - b),
+    scheduleText: r.scheduleText,
   };
 }
 
@@ -179,6 +245,10 @@ export async function getDashboardData(filters: GlobalFilters) {
     tasks.length > 0 ? Math.round((doneTasks.length / tasks.length) * 100) : 0;
 
   const schedulable = robotsRaw.map(toSchedulable);
+  const fleetTimelines = buildFleetBotTimelines(robotsRaw.map(toTimelineJobInput), {
+    includePlanned: true,
+  });
+  const fifoShiftedCount = fleetTimelines.reduce((s, t) => s + t.shiftedCount, 0);
   const liveCollisions = detectScheduleCollisions(schedulable, "LIVE");
   const whatIfCollisions = detectScheduleCollisions(schedulable, "WHAT_IF");
 
@@ -281,6 +351,7 @@ export async function getDashboardData(filters: GlobalFilters) {
       taskCompletionRate,
       activeRobots: robotsRaw.filter((r) => r.operationalStatus === BotStatus.ACTIVE).length,
       totalRobots: robotsRaw.length,
+      fifoShiftedCount,
       liveCollisionCount: liveCollisions.length,
       whatIfCollisionCount: whatIfCollisions.length,
       licenseAlertCount: licenseAlerts.length,
@@ -335,6 +406,44 @@ export async function getProjectsData(filters: GlobalFilters) {
   return { projects, pics, activeServers };
 }
 
+export async function getProjectDetailData(projectId: string) {
+  const today = todayUtc();
+  const [project, pics] = await Promise.all([
+    prisma.project.findUnique({
+      where: { id: projectId },
+      include: {
+        leadPic: true,
+        references: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+        timelines: { orderBy: { phase: "asc" } },
+        tasks: {
+          include: {
+            pic: true,
+            baselinePic: true,
+            timeline: { select: { id: true, phase: true, endDate: true } },
+          },
+          orderBy: [{ startDate: "asc" }, { createdAt: "asc" }],
+        },
+        robots: {
+          include: { server: true, license: true, runSlots: { orderBy: { startMinute: "asc" } } },
+          orderBy: { robotName: "asc" },
+        },
+      },
+    }),
+    prisma.pic.findMany({
+      where: { isActive: true },
+      orderBy: { fullName: "asc" },
+    }),
+  ]);
+
+  if (!project) return null;
+
+  return {
+    project,
+    pics,
+    todayIso: toIsoDate(today)!,
+  };
+}
+
 export async function getTasksData(filters: GlobalFilters) {
   const where: Prisma.ToDoTaskWhereInput = {};
   if (filters.project) where.projectId = filters.project;
@@ -353,7 +462,17 @@ export async function getTasksData(filters: GlobalFilters) {
     prisma.toDoTask.findMany({
       where,
       include: {
-        project: { select: { id: true, projectCode: true, projectName: true, lifecycleStatus: true, businessUnit: true } },
+        project: {
+          select: {
+            id: true,
+            projectCode: true,
+            projectName: true,
+            lifecycleStatus: true,
+            businessUnit: true,
+            leadPicId: true,
+            leadPic: { select: { id: true, fullName: true } },
+          },
+        },
         pic: { select: { id: true, fullName: true, team: true } },
         baselinePic: { select: { id: true, fullName: true } },
       },
@@ -361,7 +480,14 @@ export async function getTasksData(filters: GlobalFilters) {
     }),
     prisma.project.findMany({
       orderBy: { projectName: "asc" },
-      select: { id: true, projectCode: true, projectName: true, lifecycleStatus: true },
+      select: {
+        id: true,
+        projectCode: true,
+        projectName: true,
+        lifecycleStatus: true,
+        leadPicId: true,
+        leadPic: { select: { id: true, fullName: true } },
+      },
     }),
     prisma.pic.findMany({
       where: { isActive: true },
@@ -512,7 +638,16 @@ export async function getRobotsData(filters: GlobalFilters) {
           : {}),
       },
       include: {
-        project: { select: { id: true, projectCode: true, projectName: true, lifecycleStatus: true, businessUnit: true } },
+        project: {
+          select: {
+            id: true,
+            projectCode: true,
+            projectName: true,
+            lifecycleStatus: true,
+            priority: true,
+            businessUnit: true,
+          },
+        },
         server: true,
         license: true,
         runSlots: { orderBy: { startMinute: "asc" } },
@@ -529,17 +664,32 @@ export async function getRobotsData(filters: GlobalFilters) {
     }),
     prisma.project.findMany({
       orderBy: { projectName: "asc" },
-      select: { id: true, projectCode: true, projectName: true, lifecycleStatus: true },
+      select: {
+        id: true,
+        projectCode: true,
+        projectName: true,
+        lifecycleStatus: true,
+        priority: true,
+      },
     }),
   ]);
 
-  // All robots for accurate global collision detection across servers
-  const allRobotsForCollisions = await prisma.robot.findMany({
-    include: { server: true, runSlots: true },
+  // All robots evaluated with unified FIFO timeline engine
+  const allRobotsForTimelines = await prisma.robot.findMany({
+    include: { server: true, project: true, runSlots: { orderBy: { startMinute: "asc" } } },
   });
-  const schedulableAll = allRobotsForCollisions.map(toSchedulable);
-  const liveCollisions = detectScheduleCollisions(schedulableAll, "LIVE");
-  const whatIfCollisions = detectScheduleCollisions(schedulableAll, "WHAT_IF");
+  const timelineInputs = allRobotsForTimelines.map(toTimelineJobInput);
+  const fleetTimelines = buildFleetBotTimelines(timelineInputs, {
+    includePlanned: true,
+  });
+  const liveCollisions = detectScheduleCollisions(
+    allRobotsForTimelines.map(toSchedulable),
+    "LIVE",
+  );
+  const whatIfCollisions = detectScheduleCollisions(
+    allRobotsForTimelines.map(toSchedulable),
+    "WHAT_IF",
+  );
 
   // Eligible servers: Active AND no expired UiPath license (Skill rpa-excel-extract §3.3)
   const eligibleServers = serversRaw.filter((srv) => {
@@ -558,6 +708,7 @@ export async function getRobotsData(filters: GlobalFilters) {
     eligibleServers,
     allLicenses,
     projects,
+    fleetTimelines,
     liveCollisions,
     whatIfCollisions,
   };
@@ -570,7 +721,7 @@ export async function getInfrastructureData(filters: GlobalFilters) {
     ? (tiersSetting!.value as unknown as CapacityTier[])
     : DEFAULT_CAPACITY_TIERS;
 
-  const [serversRaw, licensesRaw, sftpEndpoints, activePics] = await Promise.all([
+  const [serversRaw, licensesRaw, sftpEndpoints, activePics, botProjects] = await Promise.all([
     prisma.serverNode.findMany({
       where: {
         ...(filters.env ? { environment: filters.env } : {}),
@@ -590,7 +741,16 @@ export async function getInfrastructureData(filters: GlobalFilters) {
         licenses: true,
         robots: {
           include: {
-            project: { select: { id: true, projectCode: true, projectName: true, lifecycleStatus: true } },
+            project: {
+              select: {
+                id: true,
+                projectCode: true,
+                projectName: true,
+                lifecycleStatus: true,
+                priority: true,
+              },
+            },
+            license: { select: { id: true, licenseCode: true } },
             runSlots: { orderBy: { startMinute: "asc" } },
           },
         },
@@ -608,19 +768,44 @@ export async function getInfrastructureData(filters: GlobalFilters) {
       orderBy: { fullName: "asc" },
       select: { id: true, fullName: true, team: true, role: true },
     }),
+    prisma.project.findMany({
+      orderBy: { projectName: "asc" },
+      select: {
+        id: true,
+        projectCode: true,
+        projectName: true,
+        lifecycleStatus: true,
+        priority: true,
+      },
+    }),
   ]);
 
   const servers = serversRaw.map((srv) => {
     const activeJobs = srv.robots.filter(
       (r) => r.operationalStatus === BotStatus.ACTIVE || r.operationalStatus === BotStatus.PLANNED,
     );
-    const busyMinutes = activeJobs.reduce((sum, r) => {
-      const slots = effectiveRunSlots(toSchedulable({ ...r, server: srv }));
-      const runsPerDay = Math.max(slots.length, 1);
-      return sum + runsPerDay * r.durationMinutes;
-    }, 0);
-
-    const capacity = evaluateServerCapacity(srv.ramGb, activeJobs.length, busyMinutes, tiers);
+    const botTimeline = buildServerBotTimeline(
+      {
+        serverKey: srv.ipAddress,
+        serverId: srv.id,
+        serverIp: srv.ipAddress,
+        serverHostname: srv.hostname,
+        serverDisplayName: srv.displayName,
+      },
+      srv.robots.map((r) =>
+        toTimelineJobInput({
+          ...r,
+          server: srv,
+        }),
+      ),
+      { includePlanned: true },
+    );
+    const capacity = evaluateServerCapacity(
+      srv.ramGb,
+      activeJobs.length,
+      botTimeline.usedMinutes,
+      tiers,
+    );
     const evaluatedLicenses = srv.licenses.map((l) => ({
       ...l,
       eval: evaluateLicenseExpiry(l.expiryDate, today),
@@ -629,6 +814,7 @@ export async function getInfrastructureData(filters: GlobalFilters) {
     return {
       ...srv,
       capacity,
+      botTimeline,
       evaluatedLicenses,
     };
   });
@@ -638,7 +824,34 @@ export async function getInfrastructureData(filters: GlobalFilters) {
     eval: evaluateLicenseExpiry(l.expiryDate, today),
   }));
 
-  return { servers, licenses, sftpEndpoints, activePics };
+  const eligibleBotServers = serversRaw.filter((srv) => {
+    if (srv.status !== NodeStatus.ACTIVE) return false;
+    if (srv.role !== "ROBOT_UNATTENDED" && srv.role !== "ROBOT_ATTENDED") return false;
+    const uipathLics = srv.licenses.filter((l) => l.vendor === "UiPath");
+    if (uipathLics.length === 0) return true;
+    return uipathLics.some((l) => evaluateLicenseExpiry(l.expiryDate, today).status !== "Expired");
+  });
+
+  const selectableBotLicenses = licenses
+    .filter((l) => l.eval.status !== "Expired")
+    .map((l) => ({
+      id: l.id,
+      licenseCode: l.licenseCode,
+      vendor: l.vendor,
+      licenseType: l.licenseType,
+      serverId: l.serverId,
+      serverHostname: l.server?.hostname ?? null,
+    }));
+
+  return {
+    servers,
+    licenses,
+    sftpEndpoints,
+    activePics,
+    botProjects,
+    eligibleBotServers,
+    selectableBotLicenses,
+  };
 }
 
 export async function getSyncAndSettingsData() {

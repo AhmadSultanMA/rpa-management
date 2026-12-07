@@ -13,12 +13,12 @@ import { prisma } from "@/lib/prisma";
 import { safeRevalidatePath } from "@/lib/revalidate";
 import { formatMinuteWib } from "@/lib/format";
 import { validateEnvironmentIsolation } from "../domain/capacity-guard/capacity";
-import {
-  detectScheduleCollisions,
-  SchedulableRobot,
-  ScheduleCollision,
-} from "../domain/capacity-guard/collision";
+import { ScheduleCollision } from "../domain/capacity-guard/collision";
 import { evaluateLicenseExpiry } from "../domain/capacity-guard/license";
+import {
+  buildServerBotTimeline,
+  TimelineJobInput,
+} from "../domain/capacity-guard/robot-timeline";
 import { todayUtc } from "../excel/normalize/dates";
 import { DayCode } from "../excel/normalize/schedule";
 import { normKey } from "../excel/normalize/text";
@@ -124,7 +124,7 @@ export async function upsertRobotAction(
     ),
   ).sort((a, b) => a - b);
 
-  // 3. Collision Check on target server IP / ID (+5m buffer — Skill rpa-bot-capacity-guard §2.B)
+  // 3. Unified FIFO Timeline Guard on target server IP (only blocks on FORCED_COLLISION)
   const peers = await prisma.robot.findMany({
     where: {
       OR: [
@@ -133,17 +133,22 @@ export async function upsertRobotAction(
       ],
       ...(input.id ? { id: { not: input.id } } : {}),
     },
-    include: { server: true, runSlots: true },
+    include: { server: true, project: true, runSlots: true },
   });
 
   const candidateId = input.id ?? "candidate-new";
-  const schedulables: SchedulableRobot[] = [
+  const timelineJobs: TimelineJobInput[] = [
     ...peers.map((p) => ({
       id: p.id,
       robotName: p.robotName,
+      projectId: p.projectId,
+      projectCode: p.project.projectCode,
+      projectName: p.project.projectName,
+      projectPriority: p.project.priority,
       serverId: p.serverId,
       serverIp: p.server?.ipAddress ?? server.ipAddress,
       serverHostname: p.server?.hostname ?? server.hostname,
+      serverDisplayName: p.server?.displayName ?? server.displayName,
       operationalStatus: p.operationalStatus,
       scheduleFrequency: p.scheduleFrequency,
       activeDays: (Array.isArray(p.activeDays)
@@ -155,13 +160,19 @@ export async function upsertRobotAction(
       windowEndMin: p.windowEndMin,
       durationMinutes: p.durationMinutes,
       runSlots: p.runSlots.map((s) => s.startMinute),
+      scheduleText: p.scheduleText,
     })),
     {
       id: candidateId,
       robotName: input.robotName.trim(),
+      projectId: project.id,
+      projectCode: project.projectCode,
+      projectName: project.projectName,
+      projectPriority: project.priority,
       serverId: server.id,
       serverIp: server.ipAddress,
       serverHostname: server.hostname,
+      serverDisplayName: server.displayName,
       operationalStatus: input.operationalStatus,
       scheduleFrequency: input.scheduleFrequency,
       activeDays: input.activeDays as DayCode[],
@@ -171,18 +182,44 @@ export async function upsertRobotAction(
       windowEndMin: input.windowEndMin ?? null,
       durationMinutes: input.durationMinutes,
       runSlots,
+      scheduleText: input.scheduleText ?? null,
     },
   ];
 
-  const mode = input.operationalStatus === BotStatus.ACTIVE ? "LIVE" : "WHAT_IF";
-  const hits = detectScheduleCollisions(schedulables, mode).filter(
-    (c) => c.robotAId === candidateId || c.robotBId === candidateId,
+  const timeline = buildServerBotTimeline(
+    {
+      serverKey: server.ipAddress,
+      serverId: server.id,
+      serverIp: server.ipAddress,
+      serverHostname: server.hostname,
+      serverDisplayName: server.displayName,
+    },
+    timelineJobs,
+    { includePlanned: true },
   );
+
+  const hits: ScheduleCollision[] = timeline.forcedCollisions
+    .filter((fc) => fc.jobId === candidateId)
+    .map((fc) => ({
+      serverIp: server.ipAddress,
+      serverId: server.id,
+      serverHostname: server.hostname,
+      robotAId: fc.jobId,
+      robotAName: fc.robotName,
+      slotAStart: fc.effectiveStart,
+      slotAEnd: fc.effectiveEnd,
+      robotBId: fc.jobId,
+      robotBName: fc.robotName,
+      slotBStart: fc.effectiveStart,
+      slotBEnd: fc.effectiveEnd,
+      sharedDays: fc.activeDays,
+      summary: `${server.ipAddress}: "${fc.robotName}" (${formatMinuteWib(fc.effectiveStart)}–${formatMinuteWib(fc.effectiveEnd)}) — ${fc.forcedReason ?? "Forced collision"}`,
+    }));
 
   if (hits.length > 0 && !input.allowCollisionOverride) {
     return {
       ok: false,
-      error: `Schedule collision detected on ${server.ipAddress}: ${hits[0].summary}`,
+      error: `Forced collision on ${server.ipAddress}: ${hits[0].summary}`,
       data: { id: candidateId, collisions: hits },
     };
   }

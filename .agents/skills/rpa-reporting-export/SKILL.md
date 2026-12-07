@@ -21,4 +21,4 @@ description: Mengatur format penyusunan laporan periodik, ringkasan eksekutif, d
      * Daftar *task* berstatus `Blocked` beserta PIC penanggung jawab.
      * Jadwal *Go-Live* dalam 14 hari ke depan.
 3. **Infrastructure & License Compliance Report:**
-   * Tabel inventaris server per *environment*, tingkat utilisasi slot robot per IP, dan jadwal perpanjangan lisensi dalam 30/60/90 hari ke depan.
+   * Tabel inventaris `1 Server → 1 Bot` per *environment*, utilisasi waktu **24 jam (`usedMinutes / 1.440` menit)** beserta rentang **slot kosong (idle/free slots)** dari mesin timeline FIFO, daftar `Forced Collisions`, serta jadwal perpanjangan lisensi dalam 30/60/90 hari ke depan.

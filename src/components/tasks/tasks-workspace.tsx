@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { Priority, TaskOrigin, TaskStatus } from "@prisma/client";
 import {
@@ -45,7 +46,6 @@ export interface TaskRowDto {
   baselineStart: string | null;
   baselineEnd: string | null;
   isRebaselined: boolean;
-  progressPct: number;
   lastActivity: string | null;
   blockerNotes: string | null;
   scheduleWarning: boolean;
@@ -63,29 +63,36 @@ const STATUS_COLUMNS: TaskStatus[] = [
 export function TasksWorkspace({
   tasks,
   projects,
-  pics,
 }: {
   tasks: TaskRowDto[];
-  projects: Array<{ id: string; projectCode: string; projectName: string }>;
-  pics: Array<{ id: string; fullName: string; team: string }>;
+  projects: Array<{
+    id: string;
+    projectCode: string;
+    projectName: string;
+    leadPicId: string | null;
+    leadPicName: string | null;
+  }>;
 }) {
   const [view, setView] = useState<"grid" | "kanban">("grid");
   const [groupBy, setGroupBy] = useState<"none" | "pic" | "project">("pic");
   const [isPending, startTransition] = useTransition();
 
-  // Quick Add Task state
+  // Quick Add Task state (inherits Project's single PIC automatically)
   const [quickTitle, setQuickTitle] = useState("");
   const [quickProjectId, setQuickProjectId] = useState(projects[0]?.id ?? "");
-  const [quickPicId, setQuickPicId] = useState(pics[0]?.id ?? "");
   const [quickStart, setQuickStart] = useState("");
   const [quickDue, setQuickDue] = useState("");
-  const [quickPriority, setQuickPriority] = useState<Priority>("MEDIUM");
 
-  const patchTask = (id: string, patch: Omit<Parameters<typeof updateTaskAction>[0], "id">) => {
+  const selectedProject = projects.find((p) => p.id === quickProjectId);
+
+  const patchTask = (
+    id: string,
+    patch: Omit<Parameters<typeof updateTaskAction>[0], "id">,
+  ) => {
     startTransition(async () => {
       const res = await updateTaskAction({ id, ...patch });
       if (!res.ok) toast.error(res.error ?? "Task update failed");
-      else toast.success("Task synced (Timeline & Project rolled up)");
+      else toast.success("Task synced (PIC Timeline & Project rolled up)");
     });
   };
 
@@ -95,9 +102,9 @@ export function TasksWorkspace({
     startTransition(async () => {
       const res = await createTaskAction({
         projectId: quickProjectId,
-        picId: quickPicId || null,
+        picId: selectedProject?.leadPicId ?? null,
         taskTitle: quickTitle.trim(),
-        priority: quickPriority,
+        priority: Priority.MEDIUM,
         startDate: quickStart || null,
         dueDate: quickDue || null,
       });
@@ -106,20 +113,20 @@ export function TasksWorkspace({
         return;
       }
       setQuickTitle("");
-      toast.success("Task added & rolled up to Timeline");
+      toast.success("Task added & synced to PIC Timeline");
     });
   };
 
   const groups = useMemo(() => {
     if (groupBy === "none") {
-      return [{ key: "all", title: `All Tasks (${tasks.length})`, items: tasks }];
+      return [
+        { key: "all", title: `All Tasks (${tasks.length})`, items: tasks },
+      ];
     }
     const map = new Map<string, { title: string; items: TaskRowDto[] }>();
     for (const t of tasks) {
       const key =
-        groupBy === "pic"
-          ? (t.picId ?? "unassigned")
-          : t.projectId;
+        groupBy === "pic" ? (t.picId ?? "unassigned") : t.projectId;
       const title =
         groupBy === "pic"
           ? (t.picName ?? "Unassigned PIC")
@@ -143,7 +150,10 @@ export function TasksWorkspace({
             PIC Workspace &amp; To-Do (To Do List RPA)
           </h1>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            <span className="font-mono font-medium tabular-nums">{tasks.length}</span> tasks • Inline edits &amp; progress sliders auto-sync with Ongoing Timeline &amp; Master Projects
+            <span className="font-mono font-medium tabular-nums">
+              {tasks.length}
+            </span>{" "}
+            tasks • 1 Project — 1 PIC — Many Tasks • Status edits auto-sync with PIC Timeline &amp; Master Projects
           </p>
         </div>
 
@@ -184,7 +194,7 @@ export function TasksWorkspace({
         </div>
       </div>
 
-      {/* Quick Add Task Bar */}
+      {/* Quick Add Task Bar (inherits Project PIC) */}
       <form
         onSubmit={handleQuickAdd}
         className="grid gap-2 rounded-xl border bg-card p-3 sm:grid-cols-12"
@@ -193,7 +203,7 @@ export function TasksWorkspace({
           placeholder="Quick add task / module activity..."
           value={quickTitle}
           onChange={(e) => setQuickTitle(e.target.value)}
-          className="h-8 text-xs sm:col-span-3"
+          className="h-8 text-xs sm:col-span-4"
           required
         />
         <select
@@ -207,18 +217,12 @@ export function TasksWorkspace({
             </option>
           ))}
         </select>
-        <select
-          value={quickPicId}
-          onChange={(e) => setQuickPicId(e.target.value)}
-          className="h-8 rounded-lg border bg-background px-2 text-xs sm:col-span-2"
+        <div
+          className="flex h-8 items-center truncate rounded-lg border bg-muted/40 px-2.5 text-xs text-muted-foreground sm:col-span-2"
+          title="Inherited from selected project (1 Project — 1 PIC)"
         >
-          <option value="">Unassigned</option>
-          {pics.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.fullName}
-            </option>
-          ))}
-        </select>
+          PIC: <strong className="ml-1 truncate text-foreground">{selectedProject?.leadPicName ?? "Unassigned"}</strong>
+        </div>
         <Input
           type="date"
           value={quickStart}
@@ -230,13 +234,8 @@ export function TasksWorkspace({
           type="date"
           value={quickDue}
           onChange={(e) => setQuickDue(e.target.value)}
-          className="h-8 text-xs sm:col-span-2"
+          className="h-8 text-xs sm:col-span-1"
           title="Target / Due Date"
-        />
-        <select
-          value={quickPriority}
-          onChange={(e) => setQuickPriority(e.target.value as Priority)}
-          className="hidden"
         />
         <Button
           type="submit"
@@ -258,7 +257,6 @@ export function TasksWorkspace({
           <div
             className="space-y-4"
             onKeyDown={(e) => {
-              // Spreadsheet keyboard navigation: Alt+ArrowDown / Alt+ArrowUp moves focus vertically in the same column
               if (!e.altKey || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) {
                 return;
               }
@@ -280,7 +278,15 @@ export function TasksWorkspace({
             }}
           >
             <p className="text-[11px] text-muted-foreground">
-              Keyboard tip: press <kbd className="rounded border bg-muted px-1 font-mono">Alt + ↑/↓</kbd> inside any cell to move across rows in the same column, or <kbd className="rounded border bg-muted px-1 font-mono">Enter</kbd> to commit edits.
+              Keyboard tip: press{" "}
+              <kbd className="rounded border bg-muted px-1 font-mono">
+                Alt + ↑/↓
+              </kbd>{" "}
+              inside any cell to move across rows in the same column, or{" "}
+              <kbd className="rounded border bg-muted px-1 font-mono">
+                Enter
+              </kbd>{" "}
+              to commit edits.
             </p>
             {groups.map((grp) => (
               <div
@@ -294,12 +300,9 @@ export function TasksWorkspace({
                   <TableHeader>
                     <TableRow>
                       <TableHead className="text-xs">Task &amp; Project</TableHead>
-                      <TableHead className="text-xs">PIC</TableHead>
+                      <TableHead className="text-xs">Project PIC</TableHead>
                       <TableHead className="text-xs">Priority</TableHead>
                       <TableHead className="text-xs">Start → Target</TableHead>
-                      <TableHead className="w-48 text-xs">
-                        Progress (Slider)
-                      </TableHead>
                       <TableHead className="text-xs">Status</TableHead>
                       <TableHead className="w-10 text-xs" />
                     </TableRow>
@@ -309,7 +312,6 @@ export function TasksWorkspace({
                       <TaskGridRow
                         key={t.id}
                         task={t}
-                        pics={pics}
                         disabled={isPending}
                         onPatch={(patch) => patchTask(t.id, patch)}
                         onDelete={() => {
@@ -354,30 +356,22 @@ export function TasksWorkspace({
                       onDragStart={(e) =>
                         e.dataTransfer.setData("text/task-id", t.id)
                       }
-                      className="space-y-2 rounded-lg border bg-card p-2.5 text-xs shadow-2xs"
+                      className="space-y-1.5 rounded-lg border bg-card p-2.5 text-xs shadow-2xs"
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="truncate font-mono text-[10px] text-muted-foreground">
+                        <Link
+                          href={`/projects/${t.projectId}`}
+                          className="truncate font-mono text-[10px] text-muted-foreground hover:text-primary hover:underline"
+                        >
                           {t.projectCode}
-                        </span>
+                        </Link>
                         <PriorityBadge priority={t.priority} />
                       </div>
-                      <div className="font-medium leading-snug">
+                      <div className="leading-snug font-medium">
                         {t.taskTitle}
                       </div>
                       <div className="text-[11px] text-muted-foreground">
                         {t.picName ?? "Unassigned"} • {t.dueDate ?? "No due"}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                          <div
-                            className="h-full rounded-full bg-primary"
-                            style={{ width: `${t.progressPct}%` }}
-                          />
-                        </div>
-                        <span className="text-[11px] font-semibold tabular-nums">
-                          {t.progressPct}%
-                        </span>
                       </div>
                     </div>
                   ))}
@@ -393,19 +387,15 @@ export function TasksWorkspace({
 
 function TaskGridRow({
   task,
-  pics,
   disabled,
   onPatch,
   onDelete,
 }: {
   task: TaskRowDto;
-  pics: Array<{ id: string; fullName: string }>;
   disabled: boolean;
   onPatch: (patch: Omit<Parameters<typeof updateTaskAction>[0], "id">) => void;
   onDelete: () => void;
 }) {
-  const [pct, setPct] = useState(task.progressPct);
-
   return (
     <TableRow className="hover:bg-muted/35">
       <TableCell className="max-w-xs py-2">
@@ -428,7 +418,12 @@ function TaskGridRow({
           className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-xs font-medium outline-none hover:border-border focus:border-ring focus:bg-background"
         />
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-          <span className="font-mono">{task.projectCode}</span>
+          <Link
+            href={`/projects/${task.projectId}`}
+            className="font-mono hover:text-primary hover:underline"
+          >
+            {task.projectCode}
+          </Link>
           {task.isRebaselined && (
             <span
               title={`Baseline: ${task.baselinePicName ?? "-"} (${task.baselineStart ?? "-"} → ${task.baselineEnd ?? "-"})`}
@@ -450,22 +445,8 @@ function TaskGridRow({
         </div>
       </TableCell>
 
-      <TableCell className="py-2">
-        <select
-          data-grid-col="pic"
-          aria-label={`PIC for ${task.taskTitle}`}
-          value={task.picId ?? ""}
-          disabled={disabled}
-          onChange={(e) => onPatch({ picId: e.target.value || null })}
-          className="h-7 max-w-36 rounded border bg-background px-1.5 text-xs"
-        >
-          <option value="">Unassigned</option>
-          {pics.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.fullName}
-            </option>
-          ))}
-        </select>
+      <TableCell className="py-2 text-xs">
+        <span className="font-medium">{task.picName ?? "Unassigned"}</span>
       </TableCell>
 
       <TableCell className="py-2">
@@ -520,40 +501,6 @@ function TaskGridRow({
             }}
             className="h-7 rounded border bg-background px-1.5 text-[11px]"
           />
-        </div>
-      </TableCell>
-
-      <TableCell className="py-2">
-        <div className="flex items-center gap-2">
-          <input
-            type="range"
-            data-grid-col="progress"
-            min={0}
-            max={100}
-            step={5}
-            value={pct}
-            disabled={disabled}
-            onChange={(e) => setPct(Number(e.target.value))}
-            onKeyUp={(e) => {
-              if (
-                (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Enter") &&
-                pct !== task.progressPct
-              ) {
-                onPatch({ progressPct: pct });
-              }
-            }}
-            onMouseUp={() => {
-              if (pct !== task.progressPct) onPatch({ progressPct: pct });
-            }}
-            onTouchEnd={() => {
-              if (pct !== task.progressPct) onPatch({ progressPct: pct });
-            }}
-            aria-label={`Progress for ${task.taskTitle}`}
-            className="h-1.5 w-24 cursor-pointer accent-emerald-600"
-          />
-          <span className="w-10 text-right font-mono text-xs font-semibold tabular-nums">
-            {pct}%
-          </span>
         </div>
       </TableCell>
 

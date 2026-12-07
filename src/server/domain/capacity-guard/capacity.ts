@@ -1,4 +1,5 @@
 import { Environment, LifecycleStatus } from "@prisma/client";
+import { MINUTES_PER_DAY } from "./robot-timeline";
 
 export interface CapacityTier {
   maxRamGb: number | null; // null = unbounded (> highest tier)
@@ -18,7 +19,8 @@ export interface ServerCapacityScore {
   maxAllowedJobs: number;
   jobDensityPct: number;
   busyMinutesPerDay: number;
-  timeUtilizationPct: number; // against 16h window (06:00–22:00 = 960 min)
+  freeMinutesPerDay: number;
+  timeUtilizationPct: number; // against full 24h window (1,440 min/day)
   level: "Normal" | "High Load" | "Over Capacity";
 }
 
@@ -42,8 +44,15 @@ export function evaluateServerCapacity(
   tiers: CapacityTier[] = DEFAULT_CAPACITY_TIERS,
 ): ServerCapacityScore {
   const maxAllowedJobs = maxJobsForRam(ramGb, tiers);
-  const jobDensityPct = Math.round((activeJobCount / Math.max(maxAllowedJobs, 1)) * 100);
-  const timeUtilizationPct = Math.min(100, Math.round((busyMinutesPerDay / 960) * 100));
+  const jobDensityPct = Math.round(
+    (activeJobCount / Math.max(maxAllowedJobs, 1)) * 100,
+  );
+  const clippedBusy = Math.max(0, Math.min(MINUTES_PER_DAY, busyMinutesPerDay));
+  const freeMinutesPerDay = Math.max(0, MINUTES_PER_DAY - clippedBusy);
+  const timeUtilizationPct = Math.min(
+    100,
+    Math.round((clippedBusy / MINUTES_PER_DAY) * 1000) / 10,
+  );
 
   let level: ServerCapacityScore["level"] = "Normal";
   if (activeJobCount > maxAllowedJobs || timeUtilizationPct > 85) {
@@ -56,7 +65,8 @@ export function evaluateServerCapacity(
     activeJobCount,
     maxAllowedJobs,
     jobDensityPct,
-    busyMinutesPerDay,
+    busyMinutesPerDay: clippedBusy,
+    freeMinutesPerDay,
     timeUtilizationPct,
     level,
   };

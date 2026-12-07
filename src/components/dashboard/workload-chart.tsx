@@ -142,19 +142,19 @@ export function WorkloadChart({ data }: { data: WorkloadChartRow[] }) {
           <Bar
             dataKey="activeCount"
             name="Active Tasks"
-            fill="#3B82F6"
+            fill="#00A39D"
             radius={[0, 4, 4, 0]}
           />
           <Bar
             dataKey="highPriorityCount"
             name="High / Critical"
-            fill="#F43F5E"
+            fill="#F7941D"
             radius={[0, 4, 4, 0]}
           />
           <Bar
             dataKey="doneCount"
             name="Done"
-            fill="#10B981"
+            fill="#006D68"
             radius={[0, 4, 4, 0]}
           />
         </BarChart>

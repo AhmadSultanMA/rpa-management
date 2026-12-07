@@ -384,20 +384,34 @@ describe("Phase 4 — Full 6-Entity CRUD, Local Admin Audit & Capacity Guards", 
     });
     expect(slotsBefore.map((s) => s.startMinute)).toEqual([540, 900]);
 
-    // 3. Collision Guard (+5m buffer): Bot Beta at 09:32 (572m) collides with Bot Alpha (ends 09:30 + 5m = 09:35)!
-    const collidingBot = await upsertRobotAction({
-      robotName: "Bot Beta Colliding",
+    // 3. Unified FIFO allows overlapping start time by shifting sequentially, and ONLY blocks Forced Collisions (> 1,440m / 24:00 WIB)
+    const fifoShiftedBot = await upsertRobotAction({
+      robotName: "Bot Beta FIFO Queued",
       projectId,
       serverId,
       scheduleFrequency: ScheduleFreq.DAILY,
       activeDays: ["MON"],
-      runSlotMinutes: [572],
+      runSlotMinutes: [550], // 09:10 overlaps Bot Alpha (09:00..09:30) -> queued via FIFO at 09:30..09:45
       durationMinutes: 15,
       operationalStatus: BotStatus.ACTIVE,
       allowCollisionOverride: false,
     });
-    expect(collidingBot.ok).toBe(false);
-    expect(collidingBot.error).toContain("Schedule collision detected");
+    expect(fifoShiftedBot.ok).toBe(true);
+    await deleteRobotAction(fifoShiftedBot.data!.id);
+
+    const forcedCollisionBot = await upsertRobotAction({
+      robotName: "Bot Gamma Forced Overflow",
+      projectId,
+      serverId,
+      scheduleFrequency: ScheduleFreq.DAILY,
+      activeDays: ["MON"],
+      runSlotMinutes: [1425], // 23:45 + 30m = 24:15 (> 1,440m) -> FORCED COLLISION!
+      durationMinutes: 30,
+      operationalStatus: BotStatus.ACTIVE,
+      allowCollisionOverride: false,
+    });
+    expect(forcedCollisionBot.ok).toBe(false);
+    expect(forcedCollisionBot.error).toContain("Forced collision");
 
     // 4. Update Bot Alpha's multi-slot schedule to 3 slots: 08:00 (480), 13:00 (780), 19:30 (1170)
     const updatedBotA = await upsertRobotAction({
@@ -428,6 +442,7 @@ describe("Phase 4 — Full 6-Entity CRUD, Local Admin Audit & Capacity Guards", 
       tasks: 1,
       robots: 1,
       aliases: 0,
+      references: 0,
     });
 
     expect(await prisma.project.findUnique({ where: { id: projectId } })).toBeNull();

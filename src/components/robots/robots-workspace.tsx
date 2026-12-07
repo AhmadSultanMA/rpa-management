@@ -6,6 +6,7 @@ import {
   Environment,
   LicenseType,
   LifecycleStatus,
+  Priority,
   ScheduleFreq,
 } from "@prisma/client";
 import {
@@ -19,7 +20,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { DayMatrix } from "@/components/robots/day-matrix";
-import { BotStatusBadge, LifecycleBadge } from "@/components/status-badge";
+import {
+  BotStatusBadge,
+  LifecycleBadge,
+  PriorityBadge,
+} from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -55,6 +60,7 @@ export interface RobotRowDto {
   projectCode: string;
   projectName: string;
   projectStatus: LifecycleStatus;
+  projectPriority: Priority;
   serverId: string | null;
   serverDisplayName: string | null;
   serverHostname: string | null;
@@ -75,6 +81,13 @@ export interface RobotRowDto {
   notes: string | null;
   runSlots: number[];
   needsReview: boolean;
+  fifoPreview?: {
+    effectiveStart: number;
+    effectiveEnd: number;
+    isFifoShifted: boolean;
+    shiftMinutes: number;
+    isForcedCollision: boolean;
+  } | null;
 }
 
 export interface EligibleServerDto {
@@ -318,13 +331,28 @@ export function RobotsWorkspace({
         </Button>
       </div>
 
-      {/* Collision Guard Panel */}
-      <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-3">
+      {/* Unified FIFO Timeline Status Panel */}
+      <div
+        className={`rounded-xl border p-3 ${
+          displayedCollisions.length > 0
+            ? "border-rose-500/35 bg-rose-500/5"
+            : "border-teal-500/30 bg-teal-500/5"
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          <div
+            className={`flex items-center gap-2 text-xs font-semibold ${
+              displayedCollisions.length > 0
+                ? "text-rose-700 dark:text-rose-300"
+                : "text-teal-700 dark:text-teal-300"
+            }`}
+          >
             <ShieldAlertIcon className="size-4" />
             <span>
-              IP Schedule Collision Detector ({displayedCollisions.length} overlaps)
+              Unified FIFO Timeline Guard —{" "}
+              {displayedCollisions.length > 0
+                ? `${displayedCollisions.length} Forced Collision(s) (exceeds 24h / window bounds)`
+                : "0 Forced Collisions (overlaps automatically queued via FIFO by Start → Priority)"}
             </span>
           </div>
           <div className="inline-flex rounded-lg border bg-background p-0.5">
@@ -333,14 +361,14 @@ export function RobotsWorkspace({
               variant={collisionMode === "LIVE" ? "default" : "ghost"}
               onClick={() => setCollisionMode("LIVE")}
             >
-              Live Active ({liveCollisions.length})
+              Active Only ({liveCollisions.length})
             </Button>
             <Button
               size="xs"
               variant={collisionMode === "WHAT_IF" ? "default" : "ghost"}
               onClick={() => setCollisionMode("WHAT_IF")}
             >
-              What-If incl. Planned ({whatIfCollisions.length})
+              Active + Planned ({whatIfCollisions.length})
             </Button>
           </div>
         </div>
@@ -367,6 +395,10 @@ export function RobotsWorkspace({
         robots={robots.map((r) => ({
           id: r.id,
           robotName: r.robotName,
+          projectId: r.projectId,
+          projectCode: r.projectCode,
+          projectName: r.projectName,
+          projectPriority: r.projectPriority,
           serverId: r.serverId,
           serverIp: r.serverIp,
           serverHostname: r.serverHostname,
@@ -374,6 +406,10 @@ export function RobotsWorkspace({
           operationalStatus: r.operationalStatus,
           scheduleFrequency: r.scheduleFrequency,
           activeDays: r.activeDays,
+          monthDays: r.monthDays,
+          intervalMinutes: r.intervalMinutes,
+          windowStartMin: r.windowStartMin,
+          windowEndMin: r.windowEndMin,
           durationMinutes: r.durationMinutes,
           runSlots: r.runSlots,
           scheduleText: r.scheduleText,
@@ -433,6 +469,7 @@ export function RobotsWorkspace({
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                       <span className="font-mono">{r.projectCode}</span>
                       <LifecycleBadge status={r.projectStatus} />
+                      <PriorityBadge priority={r.projectPriority} />
                     </div>
                   </TableCell>
 
@@ -453,6 +490,11 @@ export function RobotsWorkspace({
                             {formatMinuteWib(m)}
                           </span>
                         ))}
+                        {r.fifoPreview?.isFifoShifted && (
+                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                            FIFO → {formatMinuteWib(r.fifoPreview.effectiveStart)}–{formatMinuteWib(r.fifoPreview.effectiveEnd)}
+                          </span>
+                        )}
                       </div>
                     ) : (
                       <div className="truncate text-[11px] text-muted-foreground">

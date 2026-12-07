@@ -9,9 +9,9 @@ import {
   TaskOrigin,
   TaskStatus,
 } from "@prisma/client";
-import { safeRevalidatePath } from "@/lib/revalidate";
 import { z } from "zod";
-import { normalizeDate } from "../excel/normalize/dates";
+import { safeRevalidatePath } from "@/lib/revalidate";
+import { normalizeDate, todayUtc } from "../excel/normalize/dates";
 import { normKey } from "../excel/normalize/text";
 import { withAudit } from "../services/audit";
 import { recomputeProjectRollup } from "../services/reconciler-service";
@@ -24,15 +24,32 @@ const lifecycleValues = Object.values(LifecycleStatus) as [
   ...LifecycleStatus[],
 ];
 
+/** Deterministic status -> progressPct mapping (progress slider removed from UI). */
+function statusToProgressPct(status: TaskStatus): number {
+  switch (status) {
+    case TaskStatus.DONE:
+      return 100;
+    case TaskStatus.REVIEW:
+      return 80;
+    case TaskStatus.IN_PROGRESS:
+    case TaskStatus.BLOCKED:
+      return 50;
+    case TaskStatus.TODO:
+    default:
+      return 0;
+  }
+}
+
 const createTaskSchema = z.object({
   projectId: z.string().min(1, "Select a project"),
-  picId: z.string().optional().nullable(),
+  picId: z.string().optional().nullable(), // Ignored when project already has leadPicId (1 Project - 1 PIC)
   taskTitle: z.string().min(2, "Task title is required"),
   priority: z.enum(priorityValues).default(Priority.MEDIUM),
   stage: z.enum(lifecycleValues).default(LifecycleStatus.DEVELOPMENT),
+  status: z.enum(taskStatusValues).optional(),
   startDate: z.string().optional().nullable(),
   dueDate: z.string().optional().nullable(),
-  progressPct: z.number().int().min(0).max(100).default(0),
+  progressPct: z.number().int().min(0).max(100).optional(),
 });
 
 export async function createTaskAction(
@@ -44,27 +61,71 @@ export async function createTaskAction(
   }
   const input = parsed.data;
 
-  const status =
-    input.progressPct >= 100
-      ? TaskStatus.DONE
-      : input.progressPct > 0
-        ? TaskStatus.IN_PROGRESS
-        : TaskStatus.TODO;
+  const resolvedStatus =
+    input.status ??
+    (input.progressPct !== undefined
+      ? input.progressPct >= 100
+        ? TaskStatus.DONE
+        : input.progressPct > 0
+          ? TaskStatus.IN_PROGRESS
+          : TaskStatus.TODO
+      : TaskStatus.TODO);
+  const resolvedProgress =
+    input.progressPct !== undefined
+      ? input.progressPct
+      : statusToProgressPct(resolvedStatus);
 
   const created = await withAudit(async (tx) => {
     const project = await tx.project.findUniqueOrThrow({
       where: { id: input.projectId },
       include: { timelines: true },
     });
-    const pic = input.picId
-      ? await tx.pic.findUnique({ where: { id: input.picId } })
+
+    // Enforce 1 Project — 1 PIC — Many Tasks
+    const effectivePicId = project.leadPicId ?? input.picId ?? null;
+    const pic = effectivePicId
+      ? await tx.pic.findUnique({ where: { id: effectivePicId } })
       : null;
+
+    if (!project.leadPicId && pic) {
+      await tx.project.update({
+        where: { id: project.id },
+        data: { leadPicId: pic.id },
+      });
+    }
 
     const targetPhase =
       input.stage === LifecycleStatus.SIT_UAT
         ? PhaseType.SIT_UAT
         : PhaseType.DEVELOPMENT;
-    const timeline = project.timelines.find((t) => t.phase === targetPhase);
+    let timeline = project.timelines.find((t) => t.phase === targetPhase);
+    if (!timeline) {
+      timeline = await tx.projectTimeline.create({
+        data: {
+          projectId: project.id,
+          phase: targetPhase,
+          picId: pic?.id ?? null,
+          isApplicable: true,
+        },
+      });
+    } else if (!timeline.isApplicable || timeline.picId !== (pic?.id ?? null)) {
+      timeline = await tx.projectTimeline.update({
+        where: { id: timeline.id },
+        data: {
+          isApplicable: true,
+          picId: pic?.id ?? null,
+        },
+      });
+    }
+
+    // Default start/due dates when omitted so newly created tasks immediately appear on PIC Timeline
+    const today = todayUtc();
+    const parsedStart =
+      (input.startDate ? normalizeDate(input.startDate, false).date : null) ??
+      today;
+    const parsedDue =
+      (input.dueDate ? normalizeDate(input.dueDate, false).date : null) ??
+      new Date(parsedStart.getTime() + 7 * 86_400_000);
 
     const uniqueSuffix = Date.now().toString(36);
     const sourceKey = `${project.sourceKey}|${pic?.sourceKey ?? "unassigned"}|${normKey(input.taskTitle)}|${uniqueSuffix}`;
@@ -73,15 +134,15 @@ export async function createTaskAction(
       data: {
         sourceKey,
         projectId: project.id,
-        timelineId: timeline?.id ?? null,
+        timelineId: timeline.id,
         picId: pic?.id ?? null,
         taskTitle: input.taskTitle.trim(),
         priority: input.priority,
         stage: input.stage,
-        status,
-        startDate: input.startDate ? normalizeDate(input.startDate, false).date : null,
-        dueDate: input.dueDate ? normalizeDate(input.dueDate, false).date : null,
-        progressPct: input.progressPct,
+        status: resolvedStatus,
+        startDate: parsedStart,
+        dueDate: parsedDue,
+        progressPct: resolvedProgress,
         origin: TaskOrigin.WEB,
         manualWebOverride: true,
       },
@@ -98,8 +159,11 @@ export async function createTaskAction(
         taskTitle: task.taskTitle,
         projectId: task.projectId,
         picId: task.picId,
+        timelineId: task.timelineId,
         status: task.status,
         progressPct: task.progressPct,
+        startDate: task.startDate,
+        dueDate: task.dueDate,
       },
       result: task,
     };
@@ -133,11 +197,19 @@ export async function updateTaskAction(
   const { id, ...patch } = parsed.data;
 
   await withAudit(async (tx) => {
-    const before = await tx.toDoTask.findUniqueOrThrow({ where: { id } });
+    const before = await tx.toDoTask.findUniqueOrThrow({
+      where: { id },
+      include: { project: { select: { leadPicId: true } } },
+    });
 
     const data: Record<string, unknown> = { manualWebOverride: true };
     if (patch.taskTitle !== undefined) data.taskTitle = patch.taskTitle.trim();
-    if (patch.picId !== undefined) data.picId = patch.picId || null;
+    // Enforce 1 Project — 1 PIC: lock picId to project's leadPicId if present
+    if (before.project.leadPicId) {
+      data.picId = before.project.leadPicId;
+    } else if (patch.picId !== undefined) {
+      data.picId = patch.picId || null;
+    }
     if (patch.priority !== undefined) data.priority = patch.priority;
     if (patch.stage !== undefined) data.stage = patch.stage;
     if (patch.startDate !== undefined) {
@@ -149,24 +221,21 @@ export async function updateTaskAction(
     if (patch.blockerNotes !== undefined) data.blockerNotes = patch.blockerNotes?.trim() || null;
     if (patch.lastActivity !== undefined) data.lastActivity = patch.lastActivity?.trim() || null;
 
-    // Interactive slider sync: derive status from progress unless status was explicitly passed
-    if (patch.progressPct !== undefined) {
+    if (patch.status !== undefined) {
+      data.status = patch.status;
+      data.progressPct =
+        patch.progressPct !== undefined
+          ? patch.progressPct
+          : statusToProgressPct(patch.status);
+    } else if (patch.progressPct !== undefined) {
       data.progressPct = patch.progressPct;
-      if (patch.status === undefined && before.status !== TaskStatus.BLOCKED) {
+      if (before.status !== TaskStatus.BLOCKED) {
         data.status =
           patch.progressPct >= 100
             ? TaskStatus.DONE
             : patch.progressPct > 0
               ? TaskStatus.IN_PROGRESS
               : TaskStatus.TODO;
-      }
-    }
-    if (patch.status !== undefined) {
-      data.status = patch.status;
-      if (patch.status === TaskStatus.DONE && patch.progressPct === undefined) {
-        data.progressPct = 100;
-      } else if (patch.status === TaskStatus.TODO && patch.progressPct === undefined) {
-        data.progressPct = 0;
       }
     }
 

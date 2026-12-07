@@ -1,0 +1,335 @@
+import { execSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  BotStatus,
+  LifecycleStatus,
+  PhaseType,
+  PicRole,
+  PicTeam,
+  PrismaClient,
+  Priority,
+  ScheduleFreq,
+  TaskStatus,
+} from "@prisma/client";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { __setPrismaClientForTests, resolvePrismaClient } from "@/lib/prisma";
+import { getProjectDetailData, getProjectsData } from "@/server/services/queries";
+import { createPicAction } from "@/server/actions/pic-actions";
+import {
+  createProjectAction,
+  createProjectReferenceAction,
+  deleteProjectReferenceAction,
+  updateProjectAction,
+  updateProjectReferenceAction,
+} from "@/server/actions/project-actions";
+import { LOCAL_ADMIN_ACTOR_ID } from "@/server/services/active-pic";
+import {
+  createTaskAction,
+  updateTaskAction,
+} from "@/server/actions/task-actions";
+import {
+  buildServerBotTimeline,
+  MINUTES_PER_DAY,
+  TimelineJobInput,
+} from "@/server/domain/capacity-guard/robot-timeline";
+import { importWorkbookFromFile } from "@/server/excel/importer";
+import { utcDate } from "@/server/excel/normalize/dates";
+
+const EXCEL_PATH = path.resolve(process.cwd(), "excel/rpa-management.xlsx");
+
+describe("Phase 5 — 1 Project/1 PIC Auto-Sync & Unified FIFO 24h Robot Timeline", () => {
+  let tmpDir: string;
+  let prisma: PrismaClient;
+  const refDate = utcDate(2026, 12, 6)!;
+
+  beforeAll(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpa-phase5-fifo-"));
+    const dbUrl = `file:${path.join(tmpDir, "phase5.db")}`;
+    execSync("npx prisma migrate deploy", {
+      cwd: process.cwd(),
+      env: { ...process.env, DATABASE_URL: dbUrl },
+      stdio: "pipe",
+    });
+    prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
+    __setPrismaClientForTests(prisma);
+    await importWorkbookFromFile(prisma, EXCEL_PATH, { referenceDate: refDate });
+  });
+
+  afterAll(async () => {
+    await prisma?.$disconnect();
+    if (tmpDir && fs.existsSync(tmpDir)) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces 1 Project — 1 PIC — Many Tasks, auto-syncs Task -> PIC Timeline, and computes progress from status without slider", async () => {
+    const picA = await createPicAction({
+      fullName: "PIC Satu Proyek",
+      role: PicRole.DEVELOPER,
+      team: PicTeam.ASP,
+    });
+    const picB = await createPicAction({
+      fullName: "PIC Pengganti Proyek",
+      role: PicRole.DEVELOPER,
+      team: PicTeam.ASP,
+    });
+    expect(picA.ok && picB.ok).toBe(true);
+
+    const proj = await createProjectAction({
+      projectName: "Proyek Single PIC Sync",
+      businessUnit: "CTG",
+      lifecycleStatus: LifecycleStatus.DEVELOPMENT,
+      priority: Priority.HIGH,
+      leadPicId: picA.data!.id,
+    });
+    expect(proj.ok).toBe(true);
+    const projectId = proj.data!.id;
+
+    // Create task without specifying picId or dates -> inherits project's 1 PIC and auto-syncs DEV timeline
+    const t1 = await createTaskAction({
+      projectId,
+      picId: picB.data!.id, // should be overridden by project.leadPicId!
+      taskTitle: "Build Queue Dispatcher",
+      status: TaskStatus.IN_PROGRESS,
+    });
+    expect(t1.ok).toBe(true);
+
+    const dbTask = await prisma.toDoTask.findUniqueOrThrow({
+      where: { id: t1.data!.id },
+    });
+    expect(dbTask.picId).toBe(picA.data!.id);
+    expect(dbTask.progressPct).toBe(50); // IN_PROGRESS -> 50% without slider
+    expect(dbTask.startDate).not.toBeNull();
+    expect(dbTask.dueDate).not.toBeNull();
+
+    // PIC Timeline phase DEVELOPMENT is automatically populated & rolled up
+    const devTimeline = await prisma.projectTimeline.findUniqueOrThrow({
+      where: {
+        projectId_phase: { projectId, phase: PhaseType.DEVELOPMENT },
+      },
+    });
+    expect(devTimeline.picId).toBe(picA.data!.id);
+    expect(devTimeline.progressPct).toBe(50);
+    expect(devTimeline.startDate).not.toBeNull();
+
+    // Completing task via status updates progressPct to 100% automatically
+    await updateTaskAction({ id: dbTask.id, status: TaskStatus.DONE });
+    const doneTask = await prisma.toDoTask.findUniqueOrThrow({ where: { id: dbTask.id } });
+    expect(doneTask.progressPct).toBe(100);
+
+    // Changing Project's single PIC aligns all tasks & timelines to picB
+    await updateProjectAction({ id: projectId, leadPicId: picB.data!.id });
+    const alignedTask = await prisma.toDoTask.findUniqueOrThrow({ where: { id: dbTask.id } });
+    const alignedTimeline = await prisma.projectTimeline.findUniqueOrThrow({
+      where: {
+        projectId_phase: { projectId, phase: PhaseType.DEVELOPMENT },
+      },
+    });
+    expect(alignedTask.picId).toBe(picB.data!.id);
+    expect(alignedTimeline.picId).toBe(picB.data!.id);
+  });
+
+  it("orders jobs by start -> project priority, shifts overlaps via FIFO, marks PLANNED grey, FORCED_COLLISION red, and maps 24h free slots", () => {
+    const serverMeta = {
+      serverKey: "10.0.1.240",
+      serverId: "srv-1",
+      serverIp: "10.0.1.240",
+      serverHostname: "RPA-PROD-01",
+      serverDisplayName: "Prod Unattended #1",
+    };
+
+    const jobs: TimelineJobInput[] = [
+      {
+        id: "job-low",
+        robotName: "Low Priority Bot",
+        projectId: "p-low",
+        projectCode: "PRJ-003",
+        projectName: "Low Proj",
+        projectPriority: Priority.LOW,
+        serverId: "srv-1",
+        serverIp: "10.0.1.240",
+        serverHostname: "RPA-PROD-01",
+        operationalStatus: BotStatus.ACTIVE,
+        scheduleFrequency: ScheduleFreq.DAILY,
+        activeDays: ["ALL"],
+        durationMinutes: 30,
+        runSlots: [480], // 08:00
+      },
+      {
+        id: "job-crit",
+        robotName: "Critical Priority Bot",
+        projectId: "p-crit",
+        projectCode: "PRJ-001",
+        projectName: "Crit Proj",
+        projectPriority: Priority.CRITICAL,
+        serverId: "srv-1",
+        serverIp: "10.0.1.240",
+        serverHostname: "RPA-PROD-01",
+        operationalStatus: BotStatus.ACTIVE,
+        scheduleFrequency: ScheduleFreq.DAILY,
+        activeDays: ["ALL"],
+        durationMinutes: 45,
+        runSlots: [480], // same 08:00 start -> wins priority tie-breaker!
+      },
+      {
+        id: "job-planned",
+        robotName: "Planned Medium Bot",
+        projectId: "p-plan",
+        projectCode: "PRJ-002",
+        projectName: "Planned Proj",
+        projectPriority: Priority.MEDIUM,
+        serverId: "srv-1",
+        serverIp: "10.0.1.240",
+        serverHostname: "RPA-PROD-01",
+        operationalStatus: BotStatus.PLANNED,
+        scheduleFrequency: ScheduleFreq.DAILY,
+        activeDays: ["ALL"],
+        durationMinutes: 25,
+        runSlots: [480], // same 08:00 start -> placed 2nd (after CRITICAL, before LOW) with PLANNED visualState
+      },
+      {
+        id: "job-overflow",
+        robotName: "Late Night Overflow Bot",
+        projectId: "p-over",
+        projectCode: "PRJ-004",
+        projectName: "Overflow Proj",
+        projectPriority: Priority.HIGH,
+        serverId: "srv-1",
+        serverIp: "10.0.1.240",
+        serverHostname: "RPA-PROD-01",
+        operationalStatus: BotStatus.ACTIVE,
+        scheduleFrequency: ScheduleFreq.DAILY,
+        activeDays: ["ALL"],
+        durationMinutes: 30,
+        runSlots: [1425], // 23:45 -> ends 24:15 (> 1440) -> FORCED_COLLISION!
+      },
+    ];
+
+    const tl = buildServerBotTimeline(serverMeta, jobs, { includePlanned: true });
+    expect(tl.blocks).toHaveLength(4);
+
+    // Order at 08:00 (480): CRITICAL (480..525), PLANNED MEDIUM (525..550), LOW (550..580)
+    expect(tl.blocks[0].jobId).toBe("job-crit");
+    expect(tl.blocks[0].effectiveStart).toBe(480);
+    expect(tl.blocks[0].effectiveEnd).toBe(525);
+    expect(tl.blocks[0].visualState).toBe("ACTIVE");
+
+    expect(tl.blocks[1].jobId).toBe("job-planned");
+    expect(tl.blocks[1].effectiveStart).toBe(525);
+    expect(tl.blocks[1].effectiveEnd).toBe(550);
+    expect(tl.blocks[1].isFifoShifted).toBe(true);
+    expect(tl.blocks[1].visualState).toBe("PLANNED");
+
+    expect(tl.blocks[2].jobId).toBe("job-low");
+    expect(tl.blocks[2].effectiveStart).toBe(550);
+    expect(tl.blocks[2].effectiveEnd).toBe(580);
+    expect(tl.blocks[2].isFifoShifted).toBe(true);
+    expect(tl.blocks[2].visualState).toBe("ACTIVE");
+
+    // 23:45 + 30m = 1455 > 1440 -> FORCED_COLLISION
+    expect(tl.blocks[3].jobId).toBe("job-overflow");
+    expect(tl.blocks[3].isForcedCollision).toBe(true);
+    expect(tl.blocks[3].visualState).toBe("FORCED_COLLISION");
+    expect(tl.forcedCollisions).toHaveLength(1);
+
+    // 24h accounting: used + free === 1440
+    // Occupied intervals in [0..1440]: [480..580] (100m) + [1425..1440] (15m) = 115m used, 1325m free
+    expect(tl.usedMinutes).toBe(115);
+    expect(tl.freeMinutes).toBe(MINUTES_PER_DAY - 115);
+    expect(tl.freeSlots).toEqual([
+      { startMin: 0, endMin: 480, durationMinutes: 480 },
+      { startMin: 580, endMin: 1425, durationMinutes: 845 },
+    ]);
+  });
+
+  it("removes Tasks, Timeline, and Robots from Sidebar NAV_ITEMS and supports picUserName + ProjectReference CRUD with SyncAuditLog", async () => {
+    const sidebarSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/layout/sidebar.tsx"),
+      "utf8",
+    );
+    expect(sidebarSrc).not.toContain('href: "/tasks"');
+    expect(sidebarSrc).not.toContain('href: "/timeline"');
+    expect(sidebarSrc).not.toContain('href: "/robots"');
+    expect(sidebarSrc).toContain('href: "/infrastructure"');
+
+    const proj = await createProjectAction({
+      projectName: "Proyek Multi Folder Reference",
+      businessUnit: "DBO",
+      productOwnerUnit: "Digital Banking",
+      picUserName: "Bapak Andi Pratama",
+      picUserContact: "andi.pratama@bankbsi.co.id",
+      crName: "CR-2026-099",
+      crDate: "2026-12-01",
+      packageVersion: "2.1.0",
+      progressNote: "Initial kickoff",
+      references: [
+        { folderName: "BRD & FSD", folderUrl: "https://drive.google.com/brd" },
+        { folderName: "UAT Evidence", folderUrl: "https://drive.google.com/uat" },
+      ],
+    });
+    expect(proj.ok).toBe(true);
+    const projectId = proj.data!.id;
+
+    const createdProj = await prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      include: { references: true },
+    });
+    expect(createdProj.picUserName).toBe("Bapak Andi Pratama");
+    expect(createdProj.references).toHaveLength(2);
+
+    // Add 3rd reference, update 1st, delete 2nd
+    const addRef = await createProjectReferenceAction({
+      projectId,
+      folderName: "Production Runbook",
+      folderUrl: "https://drive.google.com/runbook",
+    });
+    expect(addRef.ok).toBe(true);
+
+    const refToEdit = createdProj.references[0];
+    const updRef = await updateProjectReferenceAction({
+      id: refToEdit.id,
+      folderName: "BRD & FSD Final",
+      folderUrl: "https://drive.google.com/brd-final",
+    });
+    expect(updRef.ok).toBe(true);
+
+    const delRef = await deleteProjectReferenceAction(createdProj.references[1].id);
+    expect(delRef.ok).toBe(true);
+
+    const remainingRefs = await prisma.projectReference.findMany({
+      where: { projectId },
+      orderBy: { sortOrder: "asc" },
+    });
+    expect(remainingRefs).toHaveLength(2);
+    expect(remainingRefs.map((r) => r.folderName)).toContain("BRD & FSD Final");
+    expect(remainingRefs.map((r) => r.folderName)).toContain("Production Runbook");
+
+    // Verify SyncAuditLog recorded ProjectReference mutations under Local Admin
+    const refAudits = await prisma.syncAuditLog.findMany({
+      where: { entityType: "ProjectReference" },
+    });
+    expect(refAudits.length).toBeGreaterThanOrEqual(3);
+    expect(refAudits.every((a) => a.changedById === LOCAL_ADMIN_ACTOR_ID)).toBe(true);
+
+    // Regression: getProjectsData & getProjectDetailData succeed and stale pre-migration Prisma singleton is replaced
+    const listData = await getProjectsData({});
+    expect(listData.projects.some((p) => p.id === projectId)).toBe(true);
+
+    const detailData = await getProjectDetailData(projectId);
+    expect(detailData?.project.picUserName).toBe("Bapak Andi Pratama");
+    expect(detailData?.project.references).toHaveLength(2);
+
+    let disconnected = false;
+    const staleClient = {
+      $disconnect: async () => {
+        disconnected = true;
+      },
+    } as unknown as PrismaClient;
+    const freshClient = resolvePrismaClient(staleClient);
+    expect(disconnected).toBe(true);
+    expect("projectReference" in freshClient).toBe(true);
+    await freshClient.$disconnect();
+  });
+});

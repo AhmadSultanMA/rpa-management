@@ -22,9 +22,35 @@ async function RobotsContent({
     eligibleServers,
     allLicenses,
     projects,
+    fleetTimelines,
     liveCollisions,
     whatIfCollisions,
   } = await getRobotsData(filters);
+
+  // Lookup first placed FIFO block per jobId for table visibility
+  const fifoSummaryByJobId = new Map<
+    string,
+    {
+      effectiveStart: number;
+      effectiveEnd: number;
+      isFifoShifted: boolean;
+      shiftMinutes: number;
+      isForcedCollision: boolean;
+    }
+  >();
+  for (const tl of fleetTimelines) {
+    for (const blk of tl.blocks) {
+      if (!fifoSummaryByJobId.has(blk.jobId)) {
+        fifoSummaryByJobId.set(blk.jobId, {
+          effectiveStart: blk.effectiveStart,
+          effectiveEnd: blk.effectiveEnd,
+          isFifoShifted: blk.isFifoShifted,
+          shiftMinutes: blk.shiftMinutes,
+          isForcedCollision: blk.isForcedCollision,
+        });
+      }
+    }
+  }
 
   const rows: RobotRowDto[] = robots.map((r) => ({
     id: r.id,
@@ -33,6 +59,7 @@ async function RobotsContent({
     projectCode: r.project.projectCode,
     projectName: r.project.projectName,
     projectStatus: r.project.lifecycleStatus,
+    projectPriority: r.project.priority,
     serverId: r.server?.id ?? null,
     serverDisplayName: r.server?.displayName ?? null,
     serverHostname: r.server?.hostname ?? null,
@@ -55,6 +82,7 @@ async function RobotsContent({
     notes: r.notes,
     runSlots: r.runSlots.map((s) => s.startMinute),
     needsReview: r.needsReview,
+    fifoPreview: fifoSummaryByJobId.get(r.id) ?? null,
   }));
 
   const validLicenses = allLicenses

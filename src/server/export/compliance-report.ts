@@ -1,4 +1,5 @@
-import { BotStatus, Environment, PrismaClient } from "@prisma/client";
+import { BotStatus, Environment, Priority, PrismaClient } from "@prisma/client";
+import { formatMinuteWib } from "@/lib/format";
 import { ENV_LABELS } from "@/lib/tokens";
 import {
   CapacityTier,
@@ -7,9 +8,12 @@ import {
 } from "../domain/capacity-guard/capacity";
 import {
   detectScheduleCollisions,
-  effectiveRunSlots,
   SchedulableRobot,
 } from "../domain/capacity-guard/collision";
+import {
+  buildServerBotTimeline,
+  TimelineJobInput,
+} from "../domain/capacity-guard/robot-timeline";
 import { evaluateLicenseExpiry } from "../domain/capacity-guard/license";
 import { todayUtc, toIsoDate } from "../excel/normalize/dates";
 import { DayCode } from "../excel/normalize/schedule";
@@ -28,7 +32,10 @@ export interface ComplianceReportData {
       ramGb: number | null;
       activeJobs: number;
       maxJobs: number;
+      usedMinutes24h: number;
+      freeMinutes24h: number;
       timeUtilizationPct: number;
+      freeSlotLabels: string[];
       capacityLevel: string;
       status: string;
     }>;
@@ -73,7 +80,7 @@ export async function buildComplianceReportData(
   const [servers, licenses, allRobots] = await Promise.all([
     prisma.serverNode.findMany({
       include: {
-        robots: { include: { runSlots: true } },
+        robots: { include: { project: true, runSlots: true } },
       },
       orderBy: [{ environment: "asc" }, { displayName: "asc" }],
     }),
@@ -82,7 +89,7 @@ export async function buildComplianceReportData(
       orderBy: [{ expiryDate: "asc" }, { licenseCode: "asc" }],
     }),
     prisma.robot.findMany({
-      include: { server: true, runSlots: true },
+      include: { server: true, project: true, runSlots: true },
     }),
   ]);
 
@@ -93,6 +100,10 @@ export async function buildComplianceReportData(
   ): SchedulableRobot => ({
     id: r.id,
     robotName: r.robotName,
+    projectId: r.projectId,
+    projectCode: r.project?.projectCode,
+    projectName: r.project?.projectName,
+    projectPriority: r.project?.priority ?? Priority.MEDIUM,
     serverId: r.serverId,
     serverIp: r.server?.ipAddress ?? fallbackIp ?? null,
     serverHostname: r.server?.hostname ?? fallbackHost ?? null,
@@ -129,16 +140,42 @@ export async function buildComplianceReportData(
             r.operationalStatus === BotStatus.ACTIVE ||
             r.operationalStatus === BotStatus.PLANNED,
         );
-        const busyMinutes = activeJobs.reduce((sum, r) => {
-          const slots = effectiveRunSlots(
-            toSched({ ...r, server: srv }, srv.ipAddress, srv.hostname),
-          );
-          return sum + Math.max(slots.length, 1) * r.durationMinutes;
-        }, 0);
+        const tlJobs: TimelineJobInput[] = srv.robots.map((r) => ({
+          id: r.id,
+          robotName: r.robotName,
+          projectId: r.projectId,
+          projectCode: r.project?.projectCode ?? "PRJ",
+          projectName: r.project?.projectName ?? r.robotName,
+          projectPriority: r.project?.priority ?? Priority.MEDIUM,
+          serverId: srv.id,
+          serverIp: srv.ipAddress,
+          serverHostname: srv.hostname,
+          serverDisplayName: srv.displayName,
+          operationalStatus: r.operationalStatus,
+          scheduleFrequency: r.scheduleFrequency,
+          activeDays: (Array.isArray(r.activeDays) ? r.activeDays : ["ALL"]) as DayCode[],
+          monthDays: Array.isArray(r.monthDays) ? (r.monthDays as number[]) : null,
+          intervalMinutes: r.intervalMinutes,
+          windowStartMin: r.windowStartMin,
+          windowEndMin: r.windowEndMin,
+          durationMinutes: r.durationMinutes,
+          runSlots: r.runSlots.map((s) => s.startMinute),
+        }));
+        const timeline = buildServerBotTimeline(
+          {
+            serverKey: srv.ipAddress,
+            serverId: srv.id,
+            serverIp: srv.ipAddress,
+            serverHostname: srv.hostname,
+            serverDisplayName: srv.displayName,
+          },
+          tlJobs,
+          { includePlanned: true },
+        );
         const cap = evaluateServerCapacity(
           srv.ramGb,
           activeJobs.length,
-          busyMinutes,
+          timeline.usedMinutes,
           tiers,
         );
         return {
@@ -150,7 +187,12 @@ export async function buildComplianceReportData(
           ramGb: srv.ramGb,
           activeJobs: cap.activeJobCount,
           maxJobs: cap.maxAllowedJobs,
+          usedMinutes24h: timeline.usedMinutes,
+          freeMinutes24h: timeline.freeMinutes,
           timeUtilizationPct: cap.timeUtilizationPct,
+          freeSlotLabels: timeline.freeSlots
+            .slice(0, 4)
+            .map((fs) => `${formatMinuteWib(fs.startMin)}–${formatMinuteWib(fs.endMin)} (${fs.durationMinutes}m)`),
           capacityLevel: cap.level,
           status: srv.status,
         };
@@ -210,11 +252,11 @@ export function renderComplianceMarkdown(data: ComplianceReportData): string {
   for (const grp of data.serversByEnv) {
     if (grp.servers.length === 0) continue;
     lines.push(``, `### ${grp.environmentLabel} (${grp.servers.length} nodes)`);
-    lines.push(`| Display Name | Hostname | IP | Role | Specs | Jobs / Max | Util % | Capacity |`);
-    lines.push(`|---|---|---|---|---|---|---|---|`);
+    lines.push(`| Display Name | Hostname | IP | Role | Specs | Jobs / Max | 24h Used / Free | Util % | Capacity |`);
+    lines.push(`|---|---|---|---|---|---|---|---|---|`);
     for (const s of grp.servers) {
       lines.push(
-        `| ${s.displayName} | ${s.hostname} | ${s.ipAddress} | ${s.role} | ${s.cpuCores ?? "—"}C / ${s.ramGb ?? "—"}G | ${s.activeJobs}/${s.maxJobs} | ${s.timeUtilizationPct}% | ${s.capacityLevel} |`,
+        `| ${s.displayName} | ${s.hostname} | ${s.ipAddress} | ${s.role} | ${s.cpuCores ?? "—"}C / ${s.ramGb ?? "—"}G | ${s.activeJobs}/${s.maxJobs} | ${s.usedMinutes24h}m / ${s.freeMinutes24h}m | ${s.timeUtilizationPct}% | ${s.capacityLevel} |`,
       );
     }
   }

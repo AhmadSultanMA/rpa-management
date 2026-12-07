@@ -906,9 +906,11 @@ export async function executeWorkbookImport(
           : p.picIdgRaw
             ? picResolver.resolve(p.picIdgRaw)
             : null;
-        const leadPicId = leadSpec ? (picIdByKey.get(leadSpec.sourceKey) ?? null) : null;
-
         const existing = await tx.project.findUnique({ where: { sourceKey: p.sourceKey } });
+        const leadPicId =
+          (leadSpec ? (picIdByKey.get(leadSpec.sourceKey) ?? null) : null) ??
+          existing?.leadPicId ??
+          null;
         let projectId: string;
 
         const baseFields = {
@@ -1158,12 +1160,31 @@ export async function executeWorkbookImport(
         projectIdByKey.set(up.sourceKey, projectId);
       }
 
-      // 4.7 ToDoTasks (To Do List RPA + Ongoing Timeline fallback)
+      // 4.7 ToDoTasks (To Do List RPA + Ongoing Timeline fallback, enforcing 1 Project — 1 PIC idempotently)
+      const projectLeadPicMap = new Map<string, string | null>();
+      for (const projId of projectIdByKey.values()) {
+        const pRow = await tx.project.findUnique({
+          where: { id: projId },
+          select: { id: true, leadPicId: true },
+        });
+        if (pRow) projectLeadPicMap.set(pRow.id, pRow.leadPicId);
+      }
+
       for (const t of preparedTasks) {
         const projectId = projectIdByKey.get(t.projectSourceKey);
         if (!projectId) continue;
 
-        const picId = t.picSourceKey ? (picIdByKey.get(t.picSourceKey) ?? null) : null;
+        const rawPicId = t.picSourceKey ? (picIdByKey.get(t.picSourceKey) ?? null) : null;
+        let projectLeadPicId = projectLeadPicMap.get(projectId) ?? null;
+        if (!projectLeadPicId && rawPicId) {
+          projectLeadPicId = rawPicId;
+          projectLeadPicMap.set(projectId, rawPicId);
+          await tx.project.update({
+            where: { id: projectId },
+            data: { leadPicId: rawPicId },
+          });
+        }
+        const picId = projectLeadPicId ?? rawPicId;
         const baselinePicId = t.baselinePicSourceKey
           ? (picIdByKey.get(t.baselinePicSourceKey) ?? null)
           : null;

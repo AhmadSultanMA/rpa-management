@@ -20,14 +20,17 @@ Setiap jadwal dari Excel harus dikonversi ke format standar terstruktur:
 * `estimated_duration_minutes` (default `30` menit jika kosong di Excel)
 * `active_days` (misal: `["MON", "TUE", "WED", "THU", "FRI"]` atau `["ALL"]`)
 
-### B. Algoritma Deteksi Tabrakan Jadwal (IP Collision Check)
-Dua robot ($R_1$ dan $R_2$) dinyatakan **BENTROK (Collision)** apabila memenuhi seluruh syarat berikut:
-1. Berjalan pada `Server_ID` / `IP_Address` yang sama.
-2. Keduanya berstatus operasional `Active`.
-3. Memiliki irisan hari eksekusi (`active_days`).
-4. Rentang waktu eksekusinya saling tumpang tindih:
-   $$\text{Start}(R_1) < \text{End}(R_2) \quad \text{dan} \quad \text{Start}(R_2) < \text{End}(R_1)$$
-   *(di mana $\text{End}(R) = \text{Start}(R) + \text{estimated\_duration\_minutes} + \text{buffer\_5\_min}$).*
+### B. Mesin Tunggal Timeline Robot 24 Jam & Aturan FIFO (`1 Server → 1 Bot → Banyak Jobs`)
+Penempatan blok eksekusi pada seluruh halaman (`/robots`, `/infrastructure`, Dashboard, dan Ekspor) menggunakan satu fungsi domain murni (`buildServerBotTimeline`):
+1. **Struktur:** Setiap `Server` menjalankan `1 Bot Runner` yang mengeksekusi banyak `Project Job` dalam jendela **24 jam / `1.440` menit** (`00:00–24:00 WIB`).
+2. **Acuan Utama & Prioritas:** Blok diurutkan berdasarkan `requestedStart` (menaik). Jika `requestedStart` sama persis, diurutkan berdasarkan `Project.priority` (`CRITICAL` → `HIGH` → `MEDIUM` → `LOW` → `NON_ACTIVE`), kemudian status `ACTIVE` sebelum `PLANNED`.
+3. **Aturan FIFO:** Tumpang tindih waktu mulai tidak diperlakukan sebagai error awal; blok berikutnya otomatis digeser berurutan:
+   $$\text{effectiveStart} = \max(\text{requestedStart}, \text{prevEnd}), \quad \text{effectiveEnd} = \text{effectiveStart} + \text{durationMinutes}$$
+4. **Status Visual & Forced Collision:**
+   * `ACTIVE` → Hijau Tosca BSI (`#00A39D`)
+   * `PLANNED` → **Abu-abu** (mengikuti urutan prioritas dan pergeseran FIFO yang sama)
+   * `FORCED_COLLISION` → **Merah** **hanya** apabila blok tidak dapat ditempatkan berurutan pada batas waktu yang tersedia (`effectiveEnd > 1440` menit, melampaui `windowEndMin`, atau menabrak eksekusi berikutnya pada job yang sama).
+5. **Pemetaan Slot Kosong 24 Jam:** Menghitung `usedMinutes`, `freeMinutes = 1440 - usedMinutes`, serta daftar celah waktu kosong (`freeSlots` dalam format jam & menit).
 
 ## 3. Tata Kelola Infrastruktur & Lisensi (`IP RPA`)
 1. **Environment Isolation Rule:**

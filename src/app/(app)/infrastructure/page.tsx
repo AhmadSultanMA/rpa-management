@@ -16,8 +16,15 @@ async function InfraContent({
 }) {
   await connection();
   const filters = parseGlobalFilters(await searchParams);
-  const { servers, licenses, sftpEndpoints, activePics } =
-    await getInfrastructureData(filters);
+  const {
+    servers,
+    licenses,
+    sftpEndpoints,
+    activePics,
+    botProjects,
+    eligibleBotServers,
+    selectableBotLicenses,
+  } = await getInfrastructureData(filters);
 
   const serverCards: ServerCardDto[] = servers.map((s) => ({
     id: s.id,
@@ -42,6 +49,7 @@ async function InfraContent({
         ? (s.supportApps as Record<string, unknown>)
         : null,
     capacity: s.capacity,
+    botTimeline: s.botTimeline,
     licenses: s.evaluatedLicenses.map((l) => ({
       id: l.id,
       licenseCode: l.licenseCode,
@@ -53,10 +61,22 @@ async function InfraContent({
     robots: s.robots.map((r) => ({
       id: r.id,
       robotName: r.robotName,
+      projectId: r.project.id,
       projectCode: r.project.projectCode,
+      projectName: r.project.projectName,
+      projectPriority: r.project.priority,
+      licenseId: r.licenseId,
+      licenseCode: r.license?.licenseCode ?? null,
       operationalStatus: r.operationalStatus,
+      scheduleFrequency: r.scheduleFrequency,
+      activeDays: Array.isArray(r.activeDays) ? (r.activeDays as string[]) : ["ALL"],
+      monthDays: Array.isArray(r.monthDays) ? (r.monthDays as number[]) : null,
+      intervalMinutes: r.intervalMinutes,
+      windowStartMin: r.windowStartMin,
+      windowEndMin: r.windowEndMin,
       durationMinutes: r.durationMinutes,
       scheduleText: r.scheduleText,
+      notes: r.notes,
       runSlots: r.runSlots.map((slot) => slot.startMinute),
     })),
   }));
@@ -84,6 +104,15 @@ async function InfraContent({
       licenses={licenseRows}
       sftpEndpoints={sftpEndpoints}
       pics={activePics}
+      botProjects={botProjects}
+      eligibleBotServers={eligibleBotServers.map((s) => ({
+        id: s.id,
+        displayName: s.displayName,
+        hostname: s.hostname,
+        ipAddress: s.ipAddress,
+        environment: s.environment,
+      }))}
+      selectableBotLicenses={selectableBotLicenses}
     />
   );
 }

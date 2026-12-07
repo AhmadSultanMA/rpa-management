@@ -5,11 +5,16 @@ import {
   BotStatus,
   Environment,
   LicenseType,
+  LifecycleStatus,
   NodeStatus,
+  Priority,
+  ScheduleFreq,
   ServerRole,
 } from "@prisma/client";
 import {
   AlertTriangleIcon,
+  BotIcon,
+  ClockIcon,
   CpuIcon,
   HardDriveIcon,
   KeyRoundIcon,
@@ -18,6 +23,7 @@ import {
   PlusIcon,
   ServerIcon,
   Trash2Icon,
+  XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { DayMatrix } from "@/components/robots/day-matrix";
@@ -61,7 +67,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMinuteWib } from "@/lib/format";
-import { ENV_LABELS } from "@/lib/tokens";
+import { BOT_STATUS_META, ENV_LABELS } from "@/lib/tokens";
 import {
   createLicenseAction,
   createServerAction,
@@ -75,8 +81,14 @@ import {
   updateServerStatusAction,
   updateSftpEndpointAction,
 } from "@/server/actions/infra-actions";
+import {
+  deleteRobotAction,
+  updateRobotStatusAction,
+  upsertRobotAction,
+} from "@/server/actions/robot-actions";
 import type { ServerCapacityScore } from "@/server/domain/capacity-guard/capacity";
 import type { LicenseHealthStatus } from "@/server/domain/capacity-guard/license";
+import type { ServerBotTimeline } from "@/server/domain/capacity-guard/robot-timeline";
 
 export interface ServerCardDto {
   id: string;
@@ -98,6 +110,7 @@ export interface ServerCardDto {
   notes: string | null;
   supportApps: Record<string, unknown> | null;
   capacity: ServerCapacityScore;
+  botTimeline: ServerBotTimeline;
   licenses: Array<{
     id: string;
     licenseCode: string;
@@ -109,10 +122,22 @@ export interface ServerCardDto {
   robots: Array<{
     id: string;
     robotName: string;
+    projectId: string;
     projectCode: string;
+    projectName: string;
+    projectPriority: Priority;
+    licenseId: string | null;
+    licenseCode: string | null;
     operationalStatus: BotStatus;
+    scheduleFrequency: ScheduleFreq;
+    activeDays: string[];
+    monthDays: number[] | null;
+    intervalMinutes: number | null;
+    windowStartMin: number | null;
+    windowEndMin: number | null;
     durationMinutes: number;
     scheduleText: string | null;
+    notes: string | null;
     runSlots: number[];
   }>;
 }
@@ -180,6 +205,22 @@ const LICENSE_TYPES: LicenseType[] = [
   "CONCURRENT",
 ];
 
+const WEEKDAY_CODES = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"] as const;
+
+function parseTimeStrToMin(val: string): number | null {
+  const m = val.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return hh * 60 + mm;
+}
+
+function minToInputTime(min: number | null): string {
+  if (min === null || min === undefined) return "";
+  return formatMinuteWib(min);
+}
+
 function formatSupportApps(apps: Record<string, unknown> | null): string {
   if (!apps) return "";
   if (Array.isArray((apps as { apps?: unknown }).apps)) {
@@ -196,11 +237,36 @@ export function InfraWorkspace({
   licenses,
   sftpEndpoints,
   pics,
+  botProjects,
+  eligibleBotServers,
+  selectableBotLicenses,
 }: {
   servers: ServerCardDto[];
   licenses: LicenseRowDto[];
   sftpEndpoints: SftpEndpointDto[];
   pics: InfraPicOptionDto[];
+  botProjects: Array<{
+    id: string;
+    projectCode: string;
+    projectName: string;
+    lifecycleStatus: LifecycleStatus;
+    priority: Priority;
+  }>;
+  eligibleBotServers: Array<{
+    id: string;
+    displayName: string;
+    hostname: string;
+    ipAddress: string;
+    environment: Environment;
+  }>;
+  selectableBotLicenses: Array<{
+    id: string;
+    licenseCode: string;
+    vendor: string;
+    licenseType: LicenseType;
+    serverId: string | null;
+    serverHostname: string | null;
+  }>;
 }) {
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
@@ -251,6 +317,133 @@ export function InfraWorkspace({
   const [sftpDesc, setSftpDesc] = useState("");
   const [deleteSftpTarget, setDeleteSftpTarget] =
     useState<SftpEndpointDto | null>(null);
+
+  // ── Bot Job Register / Edit / Delete State (Moved from /robots) ──
+  const [botDialogOpen, setBotDialogOpen] = useState(false);
+  const [editingBot, setEditingBot] = useState<
+    (ServerCardDto["robots"][number] & { serverId: string }) | null
+  >(null);
+  const [deleteBotTarget, setDeleteBotTarget] = useState<
+    (ServerCardDto["robots"][number] & { serverIp: string }) | null
+  >(null);
+  const [botName, setBotName] = useState("");
+  const [botProjectId, setBotProjectId] = useState(botProjects[0]?.id ?? "");
+  const [botServerId, setBotServerId] = useState(eligibleBotServers[0]?.id ?? "");
+  const [botLicenseId, setBotLicenseId] = useState("");
+  const [botFreq, setBotFreq] = useState<ScheduleFreq>("DAILY");
+  const [botDays, setBotDays] = useState<string[]>([
+    "MON",
+    "TUE",
+    "WED",
+    "THU",
+    "FRI",
+  ]);
+  const [botMonthDaysRaw, setBotMonthDaysRaw] = useState("");
+  const [botIntervalMin, setBotIntervalMin] = useState("");
+  const [botWindowStart, setBotWindowStart] = useState("");
+  const [botWindowEnd, setBotWindowEnd] = useState("");
+  const [botSlots, setBotSlots] = useState<number[]>([480, 840]);
+  const [botSlotInput, setBotSlotInput] = useState("09:00");
+  const [botScheduleText, setBotScheduleText] = useState("");
+  const [botDuration, setBotDuration] = useState(30);
+  const [botStatus, setBotStatus] = useState<BotStatus>("ACTIVE");
+  const [botNotes, setBotNotes] = useState("");
+  const [botOverrideCollision, setBotOverrideCollision] = useState(false);
+
+  const openCreateBot = (presetServerId?: string) => {
+    setEditingBot(null);
+    setBotName("");
+    setBotProjectId(botProjects[0]?.id ?? "");
+    setBotServerId(presetServerId ?? eligibleBotServers[0]?.id ?? "");
+    setBotLicenseId("");
+    setBotFreq("DAILY");
+    setBotDays(["MON", "TUE", "WED", "THU", "FRI"]);
+    setBotMonthDaysRaw("");
+    setBotIntervalMin("");
+    setBotWindowStart("");
+    setBotWindowEnd("");
+    setBotSlots([480, 840]);
+    setBotSlotInput("09:00");
+    setBotScheduleText("");
+    setBotDuration(30);
+    setBotStatus("ACTIVE");
+    setBotNotes("");
+    setBotOverrideCollision(false);
+    setBotDialogOpen(true);
+  };
+
+  const openEditBot = (srv: ServerCardDto, r: ServerCardDto["robots"][number]) => {
+    setEditingBot({ ...r, serverId: srv.id });
+    setBotName(r.robotName);
+    setBotProjectId(r.projectId);
+    setBotServerId(srv.id);
+    setBotLicenseId(r.licenseId ?? "");
+    setBotFreq(r.scheduleFrequency);
+    setBotDays(r.activeDays.includes("ALL") ? [...WEEKDAY_CODES] : [...r.activeDays]);
+    setBotMonthDaysRaw(r.monthDays ? r.monthDays.join(", ") : "");
+    setBotIntervalMin(r.intervalMinutes !== null ? String(r.intervalMinutes) : "");
+    setBotWindowStart(minToInputTime(r.windowStartMin));
+    setBotWindowEnd(minToInputTime(r.windowEndMin));
+    setBotSlots([...r.runSlots].sort((a, b) => a - b));
+    setBotSlotInput("08:00");
+    setBotScheduleText(r.scheduleText ?? "");
+    setBotDuration(r.durationMinutes);
+    setBotStatus(r.operationalStatus);
+    setBotNotes(r.notes ?? "");
+    setBotOverrideCollision(false);
+    setBotDialogOpen(true);
+  };
+
+  const handleAddBotSlot = () => {
+    const min = parseTimeStrToMin(botSlotInput);
+    if (min === null) {
+      toast.error("Enter a valid 24h time (HH:MM)");
+      return;
+    }
+    setBotSlots((prev) =>
+      prev.includes(min) ? prev : [...prev, min].sort((a, b) => a - b),
+    );
+  };
+
+  const handleSubmitBot = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsedMonthDays = botMonthDaysRaw
+      .split(/[,\s]+/)
+      .map((x) => Number(x.trim()))
+      .filter((n) => Number.isInteger(n) && n >= 1 && n <= 31);
+
+    startTransition(async () => {
+      const res = await upsertRobotAction({
+        id: editingBot?.id,
+        robotName: botName,
+        projectId: botProjectId,
+        serverId: botServerId,
+        licenseId: botLicenseId || null,
+        scheduleFrequency: botFreq,
+        scheduleText: botScheduleText || null,
+        activeDays: botDays.length === 7 ? ["ALL"] : botDays,
+        monthDays: parsedMonthDays.length > 0 ? parsedMonthDays : null,
+        intervalMinutes: botIntervalMin ? Number(botIntervalMin) : null,
+        windowStartMin: botWindowStart ? parseTimeStrToMin(botWindowStart) : null,
+        windowEndMin: botWindowEnd ? parseTimeStrToMin(botWindowEnd) : null,
+        runSlotMinutes: botSlots,
+        durationMinutes: botDuration,
+        operationalStatus: botStatus,
+        notes: botNotes || null,
+        allowCollisionOverride: botOverrideCollision,
+      });
+      if (!res.ok) {
+        toast.error(res.error ?? "Bot scheduler validation rejected");
+        return;
+      }
+      toast.success(
+        editingBot
+          ? `Bot job "${botName}" updated`
+          : `Bot job "${botName}" registered`,
+      );
+      setBotDialogOpen(false);
+    });
+  };
 
   const visibleServers = servers.filter(
     (s) => roleFilter === "ALL" || s.role === roleFilter,
@@ -530,6 +723,9 @@ export function InfraWorkspace({
           <TabsTrigger value="servers">
             <ServerIcon className="size-3.5" /> Server Nodes ({servers.length})
           </TabsTrigger>
+          <TabsTrigger value="bot-map">
+            <BotIcon className="size-3.5" /> Timeline
+          </TabsTrigger>
           <TabsTrigger value="licenses">
             <KeyRoundIcon className="size-3.5" /> Licenses ({licenses.length})
           </TabsTrigger>
@@ -617,12 +813,11 @@ export function InfraWorkspace({
 
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-muted-foreground">
-                      Active Jobs:{" "}
+                      24h Load:{" "}
                       <strong className="font-mono tabular-nums text-foreground">
-                        {srv.capacity.activeJobCount} /{" "}
-                        {srv.capacity.maxAllowedJobs}
+                        {srv.botTimeline.usedMinutes}m / 1.440m
                       </strong>{" "}
-                      ({srv.capacity.timeUtilizationPct}% window)
+                      ({srv.botTimeline.freeMinutes}m free)
                     </span>
                     <div
                       className="flex items-center gap-1"
@@ -676,6 +871,199 @@ export function InfraWorkspace({
                 </CardContent>
               </Card>
             ))}
+          </div>
+        </TabsContent>
+
+        {/* 1B. 1 SERVER -> 1 BOT -> MANY JOBS + 24H FREE / IDLE SLOT MAP */}
+        <TabsContent value="bot-map" className="space-y-4 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              Struktur terpadu <strong>1 Server — 1 Bot Runner — Banyak Jobs</strong> menggunakan mesin FIFO 24 jam (1.440 menit/hari), lengkap dengan register/edit bot &amp; pemetaan slot kosong.
+            </p>
+            <Button size="sm" onClick={() => openCreateBot()}>
+              <PlusIcon className="size-4" />
+              Register Bot Job
+            </Button>
+          </div>
+
+          <div className="space-y-3">
+            {servers
+              .filter((s) => s.role === "ROBOT_UNATTENDED" || s.role === "ROBOT_ATTENDED" || s.robots.length > 0)
+              .map((srv) => {
+                const tl = srv.botTimeline;
+                return (
+                  <Card key={srv.id}>
+                    <CardHeader className="pb-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                            <span>{srv.displayName}</span>
+                            <span className="text-muted-foreground">→</span>
+                            <span className="rounded bg-teal-500/15 px-2 py-0.5 font-mono text-xs text-teal-700 dark:text-teal-300">
+                              {tl.botRunnerName}
+                            </span>
+                          </CardTitle>
+                          <CardDescription className="font-mono text-xs tabular-nums">
+                            {srv.ipAddress} • {srv.hostname} • {srv.robots.length} jobs
+                          </CardDescription>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
+                          <span>
+                            Used: <strong>{tl.usedMinutes}m</strong> ({tl.utilizationPct24h}%)
+                          </span>
+                          <span className="text-[#00A39D]">
+                            Free: <strong>{tl.freeMinutes}m</strong> ({tl.freePct24h}%)
+                          </span>
+                          <CapacityLevelBadge level={srv.capacity.level} />
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() => openCreateBot(srv.id)}
+                          >
+                            <PlusIcon className="size-3" /> Add Job
+                          </Button>
+                        </div>
+                      </div>
+                    </CardHeader>
+
+                    <CardContent className="space-y-3">
+                      {srv.robots.length > 0 && (
+                        <DayMatrix
+                          compact
+                          mode="WHAT_IF"
+                          robots={srv.robots.map((r) => ({
+                            id: r.id,
+                            robotName: r.robotName,
+                            projectId: r.projectId,
+                            projectCode: r.projectCode,
+                            projectName: r.projectName,
+                            projectPriority: r.projectPriority,
+                            serverId: srv.id,
+                            serverIp: srv.ipAddress,
+                            serverHostname: srv.hostname,
+                            serverDisplayName: srv.displayName,
+                            operationalStatus: r.operationalStatus,
+                            scheduleFrequency: r.scheduleFrequency,
+                            activeDays: r.activeDays,
+                            durationMinutes: r.durationMinutes,
+                            runSlots: r.runSlots,
+                            scheduleText: r.scheduleText,
+                          }))}
+                        />
+                      )}
+
+                      <div className="grid gap-3 lg:grid-cols-2">
+                        {/* Jobs List under 1 Bot */}
+                        <div className="space-y-1.5 rounded-lg border bg-muted/15 p-2.5">
+                          <div className="text-xs font-semibold">
+                            Jobs on {tl.botRunnerName} ({tl.blocks.length} scheduled blocks)
+                          </div>
+                          {tl.blocks.length === 0 ? (
+                            <p className="text-xs text-muted-foreground">
+                              No scheduled jobs — 100% idle (1.440m free).
+                            </p>
+                          ) : (
+                            <div className="max-h-48 space-y-1 overflow-y-auto pr-1 text-xs">
+                              {tl.blocks.map((b) => (
+                                <div
+                                  key={b.blockId}
+                                  className="flex items-center justify-between gap-2 rounded border bg-background px-2 py-1"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="truncate font-medium">
+                                      <span className="font-mono text-[10px] text-muted-foreground">
+                                        [{b.projectPriority}]
+                                      </span>{" "}
+                                      {b.robotName}
+                                    </div>
+                                    <div className="font-mono text-[10px] text-muted-foreground">
+                                      Req {formatMinuteWib(b.requestedStart)} → FIFO{" "}
+                                      {formatMinuteWib(b.effectiveStart)}–{formatMinuteWib(b.effectiveEnd)} ({b.durationMinutes}m)
+                                    </div>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${b.visualState === "FORCED_COLLISION"
+                                        ? "bg-rose-600 text-white"
+                                        : b.visualState === "PLANNED"
+                                          ? "bg-slate-500/20 text-slate-700 dark:text-slate-300"
+                                          : "bg-teal-500/15 text-teal-700 dark:text-teal-300"
+                                        }`}
+                                    >
+                                      {b.visualState}
+                                    </span>
+                                    {(() => {
+                                      const rawBot = srv.robots.find((x) => x.id === b.jobId);
+                                      if (!rawBot) return null;
+                                      return (
+                                        <>
+                                          <Button
+                                            size="icon-xs"
+                                            variant="ghost"
+                                            onClick={() => openEditBot(srv, rawBot)}
+                                            aria-label={`Edit bot ${rawBot.robotName}`}
+                                          >
+                                            <PencilIcon className="size-3 text-muted-foreground hover:text-foreground" />
+                                          </Button>
+                                          <Button
+                                            size="icon-xs"
+                                            variant="ghost"
+                                            onClick={() =>
+                                              setDeleteBotTarget({
+                                                ...rawBot,
+                                                serverIp: srv.ipAddress,
+                                              })
+                                            }
+                                            aria-label={`Delete bot ${rawBot.robotName}`}
+                                          >
+                                            <Trash2Icon className="size-3 text-muted-foreground hover:text-rose-600" />
+                                          </Button>
+                                        </>
+                                      );
+                                    })()}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* 24-Hour Free / Idle Slot Map */}
+                        <div className="space-y-1.5 rounded-lg border bg-muted/15 p-2.5">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold">
+                            <ClockIcon className="size-3.5 text-[#00A39D]" />
+                            24-Hour Idle / Free Time Slots ({tl.freeSlots.length} windows, {tl.freeMinutes}m total)
+                          </div>
+                          {tl.freeSlots.length === 0 ? (
+                            <p className="text-xs text-rose-600">
+                              0m free — entire 1.440-minute 24h window occupied.
+                            </p>
+                          ) : (
+                            <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
+                              {tl.freeSlots.map((fs, idx) => {
+                                const hrs = Math.floor(fs.durationMinutes / 60);
+                                const mins = fs.durationMinutes % 60;
+                                return (
+                                  <span
+                                    key={idx}
+                                    className="rounded-md border border-teal-500/30 bg-teal-500/10 px-2 py-1 font-mono text-[11px] tabular-nums text-teal-800 dark:text-teal-200"
+                                  >
+                                    {formatMinuteWib(fs.startMin)}–{formatMinuteWib(fs.endMin)}{" "}
+                                    <span className="opacity-75">
+                                      ({hrs > 0 ? `${hrs}h ` : ""}{mins}m)
+                                    </span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
           </div>
         </TabsContent>
 
@@ -931,11 +1319,17 @@ export function InfraWorkspace({
                   robots={selectedServer.robots.map((r) => ({
                     id: r.id,
                     robotName: r.robotName,
+                    projectId: r.projectId,
+                    projectCode: r.projectCode,
+                    projectName: r.projectName,
+                    projectPriority: r.projectPriority,
                     serverId: selectedServer.id,
                     serverIp: selectedServer.ipAddress,
                     serverHostname: selectedServer.hostname,
                     serverDisplayName: selectedServer.displayName,
                     operationalStatus: r.operationalStatus,
+                    scheduleFrequency: r.scheduleFrequency,
+                    activeDays: r.activeDays,
                     durationMinutes: r.durationMinutes,
                     runSlots: r.runSlots,
                     scheduleText: r.scheduleText,
@@ -943,10 +1337,38 @@ export function InfraWorkspace({
                 />
               )}
 
+              <div className="space-y-1.5 rounded-lg border bg-muted/20 p-2.5 text-xs">
+                <div className="flex items-center justify-between font-semibold">
+                  <span>1 Bot Runner: {selectedServer.botTimeline.botRunnerName}</span>
+                  <span className="font-mono text-[11px] tabular-nums text-[#00A39D]">
+                    {selectedServer.botTimeline.usedMinutes}m used / {selectedServer.botTimeline.freeMinutes}m free (24h)
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {selectedServer.botTimeline.freeSlots.map((fs, i) => (
+                    <span
+                      key={i}
+                      className="rounded border border-teal-500/30 bg-teal-500/10 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-teal-800 dark:text-teal-200"
+                    >
+                      Free {formatMinuteWib(fs.startMin)}–{formatMinuteWib(fs.endMin)} ({fs.durationMinutes}m)
+                    </span>
+                  ))}
+                </div>
+              </div>
+
               <div className="space-y-2">
-                <h3 className="text-xs font-semibold">
-                  Assigned Robot Jobs ({selectedServer.robots.length})
-                </h3>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold">
+                    Assigned Robot Jobs ({selectedServer.robots.length})
+                  </h3>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => openCreateBot(selectedServer.id)}
+                  >
+                    <PlusIcon className="size-3" /> Register Bot Job
+                  </Button>
+                </div>
                 {selectedServer.robots.length === 0 ? (
                   <p className="rounded-lg border p-3 text-xs text-muted-foreground">
                     No robot schedulers assigned to this machine.
@@ -959,7 +1381,51 @@ export function InfraWorkspace({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-medium">{r.robotName}</span>
-                        <BotStatusBadge status={r.operationalStatus} />
+                        <div className="flex items-center gap-1.5">
+                          <BotStatusBadge status={r.operationalStatus} />
+                          <select
+                            aria-label={`Status for ${r.robotName}`}
+                            value={r.operationalStatus}
+                            disabled={isPending}
+                            onChange={(e) => {
+                              const next = e.target.value as BotStatus;
+                              startTransition(async () => {
+                                await updateRobotStatusAction(r.id, next);
+                                toast.success("Bot status updated");
+                              });
+                            }}
+                            className="h-6 rounded border bg-background px-1 text-[10px]"
+                          >
+                            {(Object.keys(BOT_STATUS_META) as BotStatus[]).map(
+                              (st) => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              ),
+                            )}
+                          </select>
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            onClick={() => openEditBot(selectedServer, r)}
+                            aria-label={`Edit ${r.robotName}`}
+                          >
+                            <PencilIcon className="size-3" />
+                          </Button>
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            onClick={() =>
+                              setDeleteBotTarget({
+                                ...r,
+                                serverIp: selectedServer.ipAddress,
+                              })
+                            }
+                            aria-label={`Delete ${r.robotName}`}
+                          >
+                            <Trash2Icon className="size-3 text-rose-500" />
+                          </Button>
+                        </div>
                       </div>
                       <div className="text-[11px] text-muted-foreground">
                         {r.projectCode} • {r.durationMinutes}m •{" "}
@@ -1230,7 +1696,7 @@ export function InfraWorkspace({
               </DialogHeader>
 
               {deleteServerTarget.robots.length > 0 ||
-              deleteServerTarget.licenses.length > 0 ? (
+                deleteServerTarget.licenses.length > 0 ? (
                 <div className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs">
                   <div className="font-semibold text-rose-700 dark:text-rose-300">
                     Deletion Blocked:
@@ -1621,6 +2087,378 @@ export function InfraWorkspace({
                   onClick={handleConfirmDeleteSftp}
                 >
                   Delete Endpoint
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Register / Edit Bot Job & Multi-Slot Modal */}
+      <Dialog open={botDialogOpen} onOpenChange={setBotDialogOpen}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
+          <form onSubmit={handleSubmitBot} className="space-y-3">
+            <DialogHeader>
+              <DialogTitle>
+                {editingBot
+                  ? `Edit Bot Job — ${editingBot.robotName}`
+                  : "Register Bot Job & Execution Slots"}
+              </DialogTitle>
+              <DialogDescription className="text-xs">
+                Unified 24h FIFO scheduler with Environment Isolation, License Compliance &amp; Forced Collision checks.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-1 text-xs">
+              <label className="font-medium">Job / Process Name *</label>
+              <Input
+                required
+                value={botName}
+                onChange={(e) => setBotName(e.target.value)}
+                placeholder="e.g. Otomasi Rekonsiliasi QRIS..."
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <label className="mb-1 block font-medium">Master Project *</label>
+                <select
+                  value={botProjectId}
+                  onChange={(e) => setBotProjectId(e.target.value)}
+                  className="h-8 w-full rounded-lg border bg-background px-2 text-xs"
+                >
+                  {botProjects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.projectCode} — {p.projectName} ({p.lifecycleStatus})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">
+                  Target Active Server ({eligibleBotServers.length}) *
+                </label>
+                <select
+                  value={botServerId}
+                  onChange={(e) => setBotServerId(e.target.value)}
+                  className="h-8 w-full rounded-lg border bg-background px-2 text-xs"
+                >
+                  {eligibleBotServers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.displayName} — {s.ipAddress} ({ENV_LABELS[s.environment]})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              <div>
+                <label className="mb-1 block font-medium">Assigned License</label>
+                <select
+                  value={botLicenseId}
+                  onChange={(e) => setBotLicenseId(e.target.value)}
+                  className="h-8 w-full rounded-lg border bg-background px-2 text-xs"
+                >
+                  <option value="">Auto (Server UiPath License)</option>
+                  {selectableBotLicenses.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.licenseCode} ({l.vendor} • {l.licenseType})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">Frequency</label>
+                <select
+                  value={botFreq}
+                  onChange={(e) => setBotFreq(e.target.value as ScheduleFreq)}
+                  className="h-8 w-full rounded-lg border bg-background px-2 text-xs"
+                >
+                  <option value="DAILY">DAILY</option>
+                  <option value="WEEKLY">WEEKLY</option>
+                  <option value="MONTHLY">MONTHLY</option>
+                  <option value="INTERVAL">INTERVAL</option>
+                  <option value="EVENT_TRIGGERED">EVENT_TRIGGERED</option>
+                  <option value="ON_DEMAND">ON_DEMAND</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">
+                  Duration (min) *
+                </label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={botDuration}
+                  onChange={(e) => setBotDuration(Number(e.target.value))}
+                  className="h-8 font-mono text-xs tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1 text-xs">
+              <div className="flex items-center justify-between">
+                <label className="font-medium">Active Execution Days</label>
+                <button
+                  type="button"
+                  onClick={() => setBotDays([...WEEKDAY_CODES])}
+                  className="text-[11px] text-primary hover:underline"
+                >
+                  Select All 7 Days
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {WEEKDAY_CODES.map((day) => {
+                  const active = botDays.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() =>
+                        setBotDays((prev) =>
+                          prev.includes(day)
+                            ? prev.length > 1
+                              ? prev.filter((d) => d !== day)
+                              : prev
+                            : [...prev, day],
+                        )
+                      }
+                      className={`rounded-md border px-2 py-1 font-mono text-[11px] font-medium transition ${
+                        active
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "bg-background text-muted-foreground hover:bg-muted"
+                      }`}
+                    >
+                      {day}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {botFreq === "MONTHLY" && (
+              <div className="space-y-1 text-xs">
+                <label className="font-medium">
+                  Month Dates (1–31, comma-separated)
+                </label>
+                <Input
+                  value={botMonthDaysRaw}
+                  onChange={(e) => setBotMonthDaysRaw(e.target.value)}
+                  placeholder="1, 15, 28"
+                  className="h-8 font-mono text-xs"
+                />
+              </div>
+            )}
+
+            {botFreq === "INTERVAL" && (
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <label className="mb-1 block font-medium">
+                    Every N Minutes
+                  </label>
+                  <Input
+                    type="number"
+                    min={5}
+                    max={1440}
+                    value={botIntervalMin}
+                    onChange={(e) => setBotIntervalMin(e.target.value)}
+                    placeholder="60"
+                    className="h-8 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium">Window Start</label>
+                  <Input
+                    type="time"
+                    value={botWindowStart}
+                    onChange={(e) => setBotWindowStart(e.target.value)}
+                    className="h-8 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium">Window End</label>
+                  <Input
+                    type="time"
+                    value={botWindowEnd}
+                    onChange={(e) => setBotWindowEnd(e.target.value)}
+                    className="h-8 font-mono text-xs"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Multi-Slot Execution Time Manager */}
+            <div className="space-y-2 rounded-lg border bg-muted/20 p-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 font-semibold">
+                  <ClockIcon className="size-3.5 text-[#00A39D]" />
+                  Execution Time Slots WIB ({botSlots.length})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="time"
+                    value={botSlotInput}
+                    onChange={(e) => setBotSlotInput(e.target.value)}
+                    className="h-7 w-28 font-mono text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    onClick={handleAddBotSlot}
+                  >
+                    <PlusIcon className="size-3" /> Add Slot
+                  </Button>
+                </div>
+              </div>
+
+              {botSlots.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground">
+                  No fixed WIB start slots configured.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {botSlots.map((min) => (
+                    <span
+                      key={min}
+                      className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-0.5 font-mono text-xs font-medium tabular-nums"
+                    >
+                      {formatMinuteWib(min)} WIB
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBotSlots((prev) => prev.filter((x) => x !== min))
+                        }
+                        aria-label={`Remove slot ${formatMinuteWib(min)}`}
+                        className="text-muted-foreground hover:text-rose-600"
+                      >
+                        <XIcon className="size-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <label className="mb-1 block font-medium">
+                  Operational Status
+                </label>
+                <select
+                  value={botStatus}
+                  onChange={(e) => setBotStatus(e.target.value as BotStatus)}
+                  className="h-8 w-full rounded-lg border bg-background px-2 text-xs"
+                >
+                  {(Object.keys(BOT_STATUS_META) as BotStatus[]).map((st) => (
+                    <option key={st} value={st}>
+                      {BOT_STATUS_META[st].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">
+                  Schedule Label (Optional)
+                </label>
+                <Input
+                  value={botScheduleText}
+                  onChange={(e) => setBotScheduleText(e.target.value)}
+                  placeholder="Auto-generated from slots if empty"
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1 text-xs">
+              <label className="font-medium">Operational Notes</label>
+              <Textarea
+                rows={2}
+                value={botNotes}
+                onChange={(e) => setBotNotes(e.target.value)}
+                className="text-xs"
+              />
+            </div>
+
+            <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={botOverrideCollision}
+                onChange={(e) => setBotOverrideCollision(e.target.checked)}
+              />
+              Force save even if a 24h Forced Collision is detected
+            </label>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setBotDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" disabled={isPending}>
+                {editingBot ? "Validate & Update Bot" : "Validate & Register Bot"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Bot Confirmation Dialog */}
+      <Dialog
+        open={!!deleteBotTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteBotTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          {deleteBotTarget && (
+            <div className="space-y-3">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
+                  <AlertTriangleIcon className="size-4 text-rose-500" />
+                  Delete Bot Job — {deleteBotTarget.robotName}
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  Removes this bot scheduler and its{" "}
+                  <strong>{deleteBotTarget.runSlots.length}</strong> execution slot(s) from{" "}
+                  <code>{deleteBotTarget.serverIp}</code> and updates the 24h free-slot map.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDeleteBotTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={isPending}
+                  onClick={() => {
+                    const target = deleteBotTarget;
+                    startTransition(async () => {
+                      const res = await deleteRobotAction({ id: target.id });
+                      if (!res.ok) {
+                        toast.error(res.error ?? "Failed to remove bot job");
+                        return;
+                      }
+                      toast.success(
+                        `Removed "${target.robotName}" (${res.data?.deletedRunSlots ?? 0} slots cleared)`,
+                      );
+                      setDeleteBotTarget(null);
+                    });
+                  }}
+                >
+                  Delete Bot Job
                 </Button>
               </DialogFooter>
             </div>

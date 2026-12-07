@@ -48,11 +48,9 @@ rpa_management/
 │   ├── app/
 │   │   ├── (app)/                  # Layout utama (Sidebar, Local Admin Header, Cross-Filter)
 │   │   │   ├── page.tsx            # /               — Executive Dashboard
-│   │   │   ├── projects/page.tsx   # /projects       — Master Projects (Manage RPA)
-│   │   │   ├── tasks/page.tsx      # /tasks          — PIC Workspace & To-Do
-│   │   │   ├── timeline/page.tsx   # /timeline       — Interactive PIC Gantt & Heatmap
-│   │   │   ├── robots/page.tsx     # /robots         — Bot Scheduler & 24h Matrix
-│   │   │   ├── infrastructure/     # /infrastructure — Server Nodes, Licenses & SFTP
+│   │   │   ├── projects/page.tsx   # /projects       — Daftar Proyek Ringkas (Nama & Status)
+│   │   │   ├── projects/[id]/      # /projects/[id]  — Detail Proyek (PIC Workspace, PIC Timeline, Overview & Multi-Reference)
+│   │   │   ├── infrastructure/     # /infrastructure — Server Nodes, Register/Edit Bot 24h FIFO, Licenses & SFTP
 │   │   │   ├── sync/page.tsx       # /sync           — Excel Import/Export, Conflicts, Audit
 │   │   │   └── settings/page.tsx   # /settings       — PIC Directory, Phase Weights, RAM Tiers, Aliases
 │   │   ├── api/export/[report]/    # GET /api/export/{workbook|weekly-digest|compliance}
@@ -105,7 +103,7 @@ rpa_management/
 | `rpa-excel-extract` | `src/server/excel/parsers/*` — ekstraksi 5 sheet inti + `SFTP List` (tanpa kredensial), *fallback* bar `Ongoing Timeline` → `ToDoTask`. |
 | `excel-to-relational-db` | `prisma/schema.prisma` & `src/server/excel/importer.ts` — urutan integritas referensial (`pics → servers → licenses → projects → timelines → tasks → robots`) & `SyncAuditLog`. |
 | `rpa-data-sync-reconciler` | `src/server/domain/sync-reconciler/*` & `reconciler-service.ts` — *roll-up* dua arah `ToDoTask ↔ Ongoing Timeline`, normalisasi bobot fase saat `TMP` tidak berlaku, `scheduleWarning`, dan proteksi `manualWebOverride` → `ConflictReview`. |
-| `rpa-bot-capacity-guard` | `src/server/domain/capacity-guard/*` & `day-matrix.tsx` — deteksi bentrok jadwal IP (`End = Start + durasi + buffer 5 menit`), isolasi *environment* `LIVE → PRODUCTION`, pemantauan masa berlaku lisensi, dan tier kapasitas RAM. |
+| `rpa-bot-capacity-guard` | `src/server/domain/capacity-guard/` (`robot-timeline.ts`, `capacity.ts`, `license.ts`) & `day-matrix.tsx` — mesin tunggal timeline FIFO 24 jam (`1 Server → 1 Bot → Banyak Jobs`), urutan `start → prioritas proyek`, status `PLANNED` abu-abu, `FORCED_COLLISION` merah, peta slot kosong 1.440 menit, dan isolasi *environment* `LIVE → PRODUCTION`. |
 | `rpa-web-ui-ux` | `src/lib/tokens.ts` & `src/components/*` — warna semantik konsisten, *Global Cross-Filtering Bar*, *Slide-Over Drawer* 4 tab, *Spreadsheet Grid* navigasi keyboard, dan Dark/Light mode. |
 | `rpa-reporting-export` | `src/server/export/*`, `/api/export/[report]`, `/reports/print/[report]` — ekspor `.xlsx` 6 sheet + kolom tersembunyi `System_Record_ID`, *Weekly Digest*, dan *Compliance Report*. |
 
@@ -163,7 +161,8 @@ npm run start
 ## 4. Panduan Modul & Fitur Utama
 
 - **Audit Trail Admin Lokal (`withAudit`):** Seluruh operasi Create, Update, dan Delete pada Web UI divalidasi dengan Zod dan otomatis dicatat ke `SyncAuditLog` atas nama aktor admin lokal (`local-admin` / `Local Admin`).
-- **CRUD Lengkap Lintas Modul:** Mendukung pengelolaan penuh pada Master Proyek (`/projects`), Task PIC (`/tasks`), Bot Scheduler & Multi-Slot Jam Jalan (`/robots`), Server Node, Lisensi & Endpoint SFTP bebas kredensial (`/infrastructure`), serta **PIC Directory** dengan *soft-deactivate* (`isActive`) dan *Safe Conditional Delete* (`/settings`).
+- **1 Project — 1 PIC — Banyak Task (`/projects` → `/projects/[id]`):** Daftar `/projects` menampilkan ringkasan proyek dan status; klik proyek membuka halaman detail `/projects/[id]` dengan tab **PIC Workspace** (tanpa *progress slider*) dan **PIC Timeline** yang tersinkronisasi otomatis saat task dibuat atau diubah.
+- **Mesin Tunggal Timeline Robot FIFO & Slot Kosong 24 Jam (`/robots` & `/infrastructure`):** Seluruh penjadwalan memakai urutan `start → prioritas proyek` dengan pergeseran FIFO (`PLANNED` abu-abu, merah hanya untuk `Forced Collision`), mendukung tampilan **Per Jam** maupun **Per Menit (1.440m)** serta pemetaan slot kosong (*Idle / Free Time*) pada struktur `1 Server → 1 Bot → Banyak Jobs`.
 - **Global Cross-Filtering Bar:** Saring portofolio berdasarkan kata kunci, proyek, PIC, *environment*, status *lifecycle*, atau unit kerja; filter otomatis dipertahankan di URL saat berpindah halaman.
 - **Navigasi Keyboard di `/tasks` (Spreadsheet Grid):** Gunakan `Alt + ↑` / `Alt + ↓` di dalam sel untuk berpindah cepat antar-baris pada kolom yang sama, dan tekan `Enter` untuk menyimpan perubahan sel.
 - **Interaksi Gantt di `/timeline`:**

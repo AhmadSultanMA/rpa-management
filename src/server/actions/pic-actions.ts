@@ -34,6 +34,7 @@ const createPicSchema = z.object({
       z.null(),
       z.undefined(),
     ])
+    .optional()
     .transform((v) => (v ? v.toLowerCase() : null)),
   role: z.enum(picRoleValues).default(PicRole.DEVELOPER),
   team: z.enum(picTeamValues).default(PicTeam.ASP),
@@ -126,6 +127,7 @@ const updatePicSchema = z.object({
       z.null(),
       z.undefined(),
     ])
+    .optional()
     .transform((v) => (v ? v.toLowerCase() : null)),
   role: z.enum(picRoleValues),
   team: z.enum(picTeamValues),

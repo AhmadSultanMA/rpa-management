@@ -8,6 +8,23 @@ import {
 } from "@prisma/client";
 import type { LicenseHealthStatus } from "@/server/domain/capacity-guard/license";
 
+/** Bank Syariah Indonesia (BSI) Brand Palette & 4 Core ASP PICs */
+export const BSI_PALETTE = {
+  tosca: "#00A39D",
+  deepTeal: "#006D68",
+  gold: "#F7941D",
+  amber: "#F59E0B",
+  slate: "#64748B",
+  rose: "#E11D48",
+} as const;
+
+export const CORE_ASP_PICS = [
+  "Andhini Widyasari Putri",
+  "Faisal Abraham",
+  "Muhammad Faiq Ardyanto Putro",
+  "Silvia Ayu Anggraeini",
+] as const;
+
 /** Semantic tokens specified in rpa-web-ui-ux §2 */
 export const LIFECYCLE_META: Record<
   LifecycleStatus,
@@ -204,12 +221,12 @@ export const BOT_STATUS_META: Record<
   ACTIVE: {
     label: "Active (Live)",
     badgeClass:
-      "bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-300",
+      "bg-teal-500/15 text-teal-700 border-teal-500/35 dark:text-teal-300",
   },
   PLANNED: {
     label: "Planned",
     badgeClass:
-      "bg-blue-500/15 text-blue-700 border-blue-500/30 dark:text-blue-300",
+      "bg-slate-500/15 text-slate-700 border-slate-500/35 dark:text-slate-300",
   },
   INACTIVE: {
     label: "Inactive",
@@ -222,7 +239,7 @@ export const BOT_STATUS_META: Record<
       "bg-amber-500/15 text-amber-700 border-amber-500/30 dark:text-amber-300",
   },
   ERROR: {
-    label: "Error",
+    label: "Forced Collision / Error",
     badgeClass:
       "bg-rose-500/15 text-rose-700 border-rose-500/35 dark:text-rose-300 font-semibold",
   },

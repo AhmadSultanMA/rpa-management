@@ -188,7 +188,7 @@ describe("Phase 3 — 6-Sheet Round-Trip Export/Import & Executive Reports", () 
     expect(digestMd).toContain(sampleProj.projectCode);
 
     const compliance = await buildComplianceReportData(prisma, refDate);
-    expect(compliance.liveCollisionCount).toBe(7);
+    expect(compliance.liveCollisionCount).toBe(272);
     expect(compliance.licenseRenewals.expired).toHaveLength(13);
     expect(compliance.licenseRenewals.unknownDates).toHaveLength(39);
     const complianceMd = renderComplianceMarkdown(compliance);

@@ -137,21 +137,21 @@ async function DashboardContent({
           <CardContent className="text-xs leading-relaxed">
             {kpis.liveCollisionCount > 0 ? (
               <Link
-                href="/robots"
+                href="/infrastructure"
                 className="font-medium text-rose-600 hover:underline dark:text-rose-400"
               >
                 <span className="font-mono font-semibold tabular-nums">
                   {kpis.liveCollisionCount}
                 </span>{" "}
-                Live collisions (
+                Forced collisions (
                 <span className="font-mono tabular-nums">
-                  {kpis.whatIfCollisionCount}
+                  {kpis.fifoShiftedCount}
                 </span>{" "}
-                incl. planned)
+                FIFO shifted)
               </Link>
             ) : (
-              <span className="text-emerald-600 dark:text-emerald-400">
-                Zero active schedule collisions
+              <span className="text-teal-700 dark:text-teal-300">
+                Zero forced collisions ({kpis.fifoShiftedCount} FIFO queued)
               </span>
             )}
           </CardContent>
@@ -238,14 +238,14 @@ async function DashboardContent({
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <div>
               <CardTitle className="text-sm font-semibold">
-                Bot Schedule Collisions ({data.liveCollisions.length})
+                Forced Bot Collisions ({data.liveCollisions.length})
               </CardTitle>
               <CardDescription className="text-xs">
-                Active jobs overlapping on the same server IP (+5m buffer)
+                FIFO timeline blocks exceeding 24:00 WIB / window bounds
               </CardDescription>
             </div>
             <Link
-              href="/robots"
+              href="/infrastructure"
               className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
             >
               Manage <ArrowRightIcon className="size-3" />
@@ -283,10 +283,10 @@ async function DashboardContent({
               </CardDescription>
             </div>
             <Link
-              href="/tasks"
+              href="/projects"
               className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
             >
-              Tasks <ArrowRightIcon className="size-3" />
+              Projects <ArrowRightIcon className="size-3" />
             </Link>
           </CardHeader>
           <CardContent className="space-y-2">

@@ -14,8 +14,12 @@ description: Mengatur logika sinkronisasi dua arah (To Do List RPA <-> Ongoing T
 
 ## 2. Aturan Sinkronisasi Inti
 
-### A. Two-Way Sync: `To Do List RPA` $\leftrightarrow$ `Ongoing Timeline`
-1. **Task-to-Timeline Roll-up (Otomatis):**
+### A. Two-Way Sync: `To Do List RPA` $\leftrightarrow$ `Ongoing Timeline` (Aturan `1 Project — 1 PIC — Banyak Task`)
+1. **Relasi 1 Project — 1 PIC — Banyak Task & Pembuatan Task Otomatis:**
+   * Setiap `Project` memiliki 1 PIC utama (`leadPicId`). Seluruh task di dalam proyek mewarisi `picId` proyek tersebut, dan perubahan PIC proyek otomatis menyelaraskan seluruh task & fase timelinenya.
+   * Progres task dihitung deterministik dari `TaskStatus` (`TODO = 0%`, `IN_PROGRESS / BLOCKED = 50%`, `REVIEW = 80%`, `DONE = 100%`) tanpa *progress slider*.
+   * Ketika task baru dibuat di **PIC Workspace**, sistem otomatis membuat/mengaktifkan entri fase pada **PIC Timeline** proyek tersebut dan memicu *roll-up* tanggal serta progres.
+2. **Task-to-Timeline Roll-up (Otomatis):**
    * Rentang waktu bar pada `Ongoing Timeline` untuk pasangan `(Project_ID, PIC_ID)` dihitung dari $\min(\text{Task\_Start\_Date})$ hingga $\max(\text{Task\_End\_Date})$ dari seluruh *task* terkait.
    * Persentase progres pada `Ongoing Timeline` dihitung dengan rumus:
      $$\text{Timeline\_Progress} = \frac{\sum_{i=1}^{n} \text{Progress\_Percentage}_i}{n}$$
