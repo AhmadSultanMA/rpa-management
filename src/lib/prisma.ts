@@ -1,29 +1,73 @@
+import fs from "node:fs";
 import { createRequire } from "node:module";
+import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
+  prismaSchemaStamp?: string;
 };
 
-function hasCurrentSchema(client: PrismaClient): boolean {
-  return "projectReference" in (client as object);
+interface PrismaRuntimeModelShape {
+  _runtimeDataModel?: {
+    models?: {
+      Project?: {
+        fields?: Array<{ name: string }>;
+      };
+    };
+  };
 }
 
-export function resolvePrismaClient(cached?: PrismaClient): PrismaClient {
-  if (cached && hasCurrentSchema(cached)) return cached;
+function syncGeneratedSchemaAndGetStamp(): string {
+  try {
+    const srcSchema = path.join(process.cwd(), "prisma", "schema.prisma");
+    const srcStat = fs.statSync(srcSchema);
+    if (process.env.NODE_ENV !== "production") {
+      const genSchema = path.join(
+        process.cwd(),
+        "node_modules",
+        ".prisma",
+        "client",
+        "schema.prisma",
+      );
+      const genSize = fs.existsSync(genSchema) ? fs.statSync(genSchema).size : -1;
+      if (genSize !== srcStat.size) {
+        fs.copyFileSync(srcSchema, genSchema);
+      }
+    }
+    return `${srcStat.size}:${Math.trunc(srcStat.mtimeMs)}`;
+  } catch {
+    return "default";
+  }
+}
+
+function hasCurrentSchema(client: PrismaClient): boolean {
+  if (!("projectReference" in (client as object))) return false;
+  const projectFields = (client as unknown as PrismaRuntimeModelShape)
+    ._runtimeDataModel?.models?.Project?.fields;
+  return Array.isArray(projectFields)
+    ? projectFields.some((f) => f.name === "references")
+    : true;
+}
+
+export function resolvePrismaClient(
+  cached?: PrismaClient,
+  cachedStamp?: string,
+  expectedStamp?: string,
+): PrismaClient {
+  if (cached && hasCurrentSchema(cached) && cachedStamp === expectedStamp) {
+    return cached;
+  }
   if (cached) {
     void cached.$disconnect().catch(() => {});
   }
 
   const log: Array<"warn" | "error"> =
     process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"];
-  const direct = new PrismaClient({ log });
-  if (hasCurrentSchema(direct)) return direct;
 
-  void direct.$disconnect().catch(() => {});
-  // Evict pre-migration @prisma/client & .prisma/client from Node's CJS cache during dev HMR
+  // Reload @prisma/client via process.cwd() (avoids turbopack:// import.meta.url errors)
   try {
-    const req = createRequire(import.meta.url);
+    const req = createRequire(path.join(process.cwd(), "package.json"));
     for (const key of Object.keys(req.cache)) {
       if (key.includes(".prisma") || key.includes("@prisma")) {
         delete req.cache[key];
@@ -32,16 +76,27 @@ export function resolvePrismaClient(cached?: PrismaClient): PrismaClient {
     const { PrismaClient: ReloadedPrismaClient } = req("@prisma/client") as {
       PrismaClient: typeof PrismaClient;
     };
-    return new ReloadedPrismaClient({ log });
+    const fresh = new ReloadedPrismaClient({ log });
+    if (hasCurrentSchema(fresh)) return fresh;
+    void fresh.$disconnect().catch(() => {});
   } catch {
-    return new PrismaClient({ log });
+    // Fallback to static import below
   }
+
+  return new PrismaClient({ log });
 }
 
-export let prisma: PrismaClient = resolvePrismaClient(globalForPrisma.prisma);
+const currentStamp = syncGeneratedSchemaAndGetStamp();
+
+export let prisma: PrismaClient = resolvePrismaClient(
+  globalForPrisma.prisma,
+  globalForPrisma.prismaSchemaStamp,
+  currentStamp,
+);
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
+  globalForPrisma.prismaSchemaStamp = currentStamp;
 }
 
 /** Used only by automated Vitest suites to bind actions to an isolated temp SQLite DB. */

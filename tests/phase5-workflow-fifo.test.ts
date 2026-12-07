@@ -323,11 +323,12 @@ describe("Phase 5 — 1 Project/1 PIC Auto-Sync & Unified FIFO 24h Robot Timelin
 
     let disconnected = false;
     const staleClient = {
+      projectReference: {},
       $disconnect: async () => {
         disconnected = true;
       },
     } as unknown as PrismaClient;
-    const freshClient = resolvePrismaClient(staleClient);
+    const freshClient = resolvePrismaClient(staleClient, "old-stamp", "new-stamp");
     expect(disconnected).toBe(true);
     expect("projectReference" in freshClient).toBe(true);
     await freshClient.$disconnect();
