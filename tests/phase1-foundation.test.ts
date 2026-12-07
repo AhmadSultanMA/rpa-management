@@ -159,9 +159,9 @@ describe("Capacity Guard & Sync Reconciler Domain Logic", () => {
       runSlots: j.schedule.runSlots,
     }));
 
-    // Under unified FIFO, start overlaps shift sequentially and ONLY 24h (>1,440m) interval overflows are flagged
-    expect(detectScheduleCollisions(schedulable, "LIVE").length).toBe(272);
-    expect(detectScheduleCollisions(schedulable, "WHAT_IF").length).toBe(314);
+    // Under unified FIFO, start overlaps shift sequentially and ONLY 24h (>1,440m) or self-overrun collisions are flagged
+    expect(detectScheduleCollisions(schedulable, "LIVE").length).toBe(271);
+    expect(detectScheduleCollisions(schedulable, "WHAT_IF").length).toBe(295);
   });
 
   it("evaluates license expiry boundaries, server capacity, and environment isolation", () => {

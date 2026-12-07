@@ -29,7 +29,7 @@ Penempatan blok eksekusi pada seluruh halaman (`/robots`, `/infrastructure`, Das
 4. **Status Visual & Forced Collision:**
    * `ACTIVE` → Hijau Tosca BSI (`#00A39D`)
    * `PLANNED` → **Abu-abu** (mengikuti urutan prioritas dan pergeseran FIFO yang sama)
-   * `FORCED_COLLISION` → **Merah** **hanya** apabila blok tidak dapat ditempatkan berurutan pada batas waktu yang tersedia (`effectiveEnd > 1440` menit, melampaui `windowEndMin`, atau menabrak eksekusi berikutnya pada job yang sama).
+   * `FORCED_COLLISION` → **Merah** **hanya** apabila blok tidak dapat ditempatkan berurutan pada batas 24 jam (`effectiveEnd > 1440` menit) atau durasinya menabrak jadwal eksekusi berikutnya pada job yang sama (`windowEndMin` hanya menjadi batas jendela pemicu start, bukan batas selesai eksekusi).
 5. **Pemetaan Slot Kosong 24 Jam:** Menghitung `usedMinutes`, `freeMinutes = 1440 - usedMinutes`, serta daftar celah waktu kosong (`freeSlots` dalam format jam & menit).
 
 ## 3. Tata Kelola Infrastruktur & Lisensi (`IP RPA`)

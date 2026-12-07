@@ -242,6 +242,65 @@ describe("Phase 5 — 1 Project/1 PIC Auto-Sync & Unified FIFO 24h Robot Timelin
       { startMin: 0, endMin: 480, durationMinutes: 480 },
       { startMin: 580, endMin: 1425, durationMinutes: 845 },
     ]);
+
+    // windowEndMin defines trigger-start window (e.g. 9 - 11 AM -> 11:00 start), not execution-finish cutoff
+    const sukukTl = buildServerBotTimeline(
+      {
+        serverKey: "10.0.24.63",
+        serverId: "srv-63",
+        serverIp: "10.0.24.63",
+        serverHostname: "VWA01RPA02",
+        serverDisplayName: "RPABOT2",
+      },
+      [
+        {
+          id: "job-sukuk",
+          robotName: "Otomasi Distribusi Kupon Sukuk via Magic",
+          projectId: "p-sukuk",
+          projectCode: "PRJ-SUKUK",
+          projectName: "Distribusi Kupon Sukuk",
+          projectPriority: Priority.MEDIUM,
+          serverId: "srv-63",
+          serverIp: "10.0.24.63",
+          serverHostname: "VWA01RPA02",
+          operationalStatus: BotStatus.ACTIVE,
+          scheduleFrequency: ScheduleFreq.MONTHLY,
+          activeDays: ["ALL"],
+          windowStartMin: 540,
+          windowEndMin: 660,
+          durationMinutes: 15,
+          runSlots: [540, 660],
+        },
+        {
+          id: "job-self-overlap",
+          robotName: "Self Overrun Job",
+          projectId: "p-self",
+          projectCode: "PRJ-SELF",
+          projectName: "Self Overrun",
+          projectPriority: Priority.LOW,
+          serverId: "srv-63",
+          serverIp: "10.0.24.63",
+          serverHostname: "VWA01RPA02",
+          operationalStatus: BotStatus.ACTIVE,
+          scheduleFrequency: ScheduleFreq.DAILY,
+          activeDays: ["ALL"],
+          durationMinutes: 45,
+          runSlots: [720, 750], // 12:00..12:45 overruns 12:30 next run
+        },
+      ],
+    );
+    const sukukBlocks = sukukTl.blocks.filter((b) => b.jobId === "job-sukuk");
+    expect(sukukBlocks).toHaveLength(2);
+    expect(sukukBlocks[1].effectiveStart).toBe(660);
+    expect(sukukBlocks[1].effectiveEnd).toBe(675);
+    expect(sukukBlocks[1].isForcedCollision).toBe(false);
+    expect(sukukBlocks[1].visualState).toBe("ACTIVE");
+
+    const selfOverlapFirst = sukukTl.blocks.find(
+      (b) => b.jobId === "job-self-overlap" && b.requestedStart === 720,
+    )!;
+    expect(selfOverlapFirst.isForcedCollision).toBe(true);
+    expect(selfOverlapFirst.visualState).toBe("FORCED_COLLISION");
   });
 
   it("removes Tasks, Timeline, and Robots from Sidebar NAV_ITEMS and supports picUserName + ProjectReference CRUD with SyncAuditLog", async () => {

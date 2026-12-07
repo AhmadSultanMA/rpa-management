@@ -70,7 +70,7 @@ export function effectiveRunSlots(robot: SchedulableRobot): number[] {
 /**
  * Evaluates forced collisions using the single unified FIFO timeline engine.
  * Initial start-time overlaps are resolved sequentially by FIFO (sorted by start -> project priority);
- * ONLY blocks that exceed 24:00 WIB (1,440 min), job windowEndMin, or next self-run are flagged as collisions.
+ * ONLY blocks that exceed 24:00 WIB (1,440 min) or overrun the next run of the same job are flagged as collisions.
  */
 export function detectScheduleCollisions(
   robots: SchedulableRobot[],

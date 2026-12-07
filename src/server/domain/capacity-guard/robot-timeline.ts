@@ -143,8 +143,9 @@ function isStatusIncluded(status: BotStatus, includePlanned: boolean): boolean {
  * 4. Visual state:
  *    - `PLANNED` -> grey (follows identical priority + FIFO shift rules)
  *    - `ACTIVE` -> BSI Tosca
- *    - `FORCED_COLLISION` -> red ONLY when a block cannot fit sequentially within available bounds
- *      (`effectiveEnd > 1440`, exceeds `windowEndMin`, or overruns next run of the same job).
+ *    - `FORCED_COLLISION` -> red ONLY when a block cannot fit sequentially within the 24h day
+ *      (`effectiveEnd > 1440`) or overruns the next scheduled run of the same job.
+ *      Note: `windowEndMin` defines the trigger start window, not a hard execution-finish cutoff.
  */
 export function buildServerBotTimeline(
   serverMeta: {
@@ -215,13 +216,6 @@ export function buildServerBotTimeline(
     const reasons: string[] = [];
     if (effectiveEnd > MINUTES_PER_DAY) {
       reasons.push("Melebihi batas 24:00 WIB (1.440 menit/hari)");
-    }
-    if (
-      run.job.windowEndMin !== null &&
-      run.job.windowEndMin !== undefined &&
-      effectiveEnd > run.job.windowEndMin
-    ) {
-      reasons.push(`Melebihi batas window job (${run.job.windowEndMin}m)`);
     }
     if (
       !run.isIntervalRun &&
