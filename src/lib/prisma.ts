@@ -1,6 +1,6 @@
-import fs from "node:fs";
+import { copyFileSync, existsSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import path from "node:path";
+import { join } from "node:path";
 import { PrismaClient } from "@prisma/client";
 
 const globalForPrisma = globalThis as unknown as {
@@ -20,19 +20,19 @@ interface PrismaRuntimeModelShape {
 
 function syncGeneratedSchemaAndGetStamp(): string {
   try {
-    const srcSchema = path.join(process.cwd(), "prisma", "schema.prisma");
-    const srcStat = fs.statSync(srcSchema);
+    const srcSchema = join(process.cwd(), "prisma", "schema.prisma");
+    const srcStat = statSync(srcSchema);
     if (process.env.NODE_ENV !== "production") {
-      const genSchema = path.join(
+      const genSchema = join(
         process.cwd(),
         "node_modules",
         ".prisma",
         "client",
         "schema.prisma",
       );
-      const genSize = fs.existsSync(genSchema) ? fs.statSync(genSchema).size : -1;
+      const genSize = existsSync(genSchema) ? statSync(genSchema).size : -1;
       if (genSize !== srcStat.size) {
-        fs.copyFileSync(srcSchema, genSchema);
+        copyFileSync(srcSchema, genSchema);
       }
     }
     return `${srcStat.size}:${Math.trunc(srcStat.mtimeMs)}`;
@@ -72,18 +72,26 @@ export function resolvePrismaClient(
   const log: Array<"warn" | "error"> =
     process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"];
 
-  // Reload @prisma/client via process.cwd() (avoids turbopack:// import.meta.url errors)
+  // Use named imports (join/createRequire) and direct .prisma/client/default.js path
+  // so Turbopack SSR CJS externals never hit undefined `.default` or stale symlinked @prisma/client-*
   try {
-    const req = createRequire(path.join(process.cwd(), "package.json"));
+    const req = createRequire(join(process.cwd(), "package.json"));
     for (const key of Object.keys(req.cache)) {
       if (key.includes(".prisma") || key.includes("@prisma")) {
         delete req.cache[key];
       }
     }
-    const { PrismaClient: ReloadedPrismaClient } = req("@prisma/client") as {
-      PrismaClient: typeof PrismaClient;
-    };
-    const fresh = new ReloadedPrismaClient({ log });
+    const dotPrismaEntry = join(
+      process.cwd(),
+      "node_modules",
+      ".prisma",
+      "client",
+      "default.js",
+    );
+    const loaded = (
+      existsSync(dotPrismaEntry) ? req(dotPrismaEntry) : req("@prisma/client")
+    ) as { PrismaClient: typeof PrismaClient };
+    const fresh = new loaded.PrismaClient({ log });
     if (hasCurrentSchema(fresh)) return fresh;
     void fresh.$disconnect().catch(() => {});
   } catch {
