@@ -12,6 +12,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { safeRevalidatePath } from "@/lib/revalidate";
 import { normalizeDate } from "../excel/normalize/dates";
+import { formatInterconnectionsSummary } from "../excel/normalize/interconnections";
 import { normKey } from "../excel/normalize/text";
 import { withAudit } from "../services/audit";
 import { recomputeProjectRollup } from "../services/reconciler-service";
@@ -35,6 +36,11 @@ const phaseStatusValues = Object.values(PhaseStatus) as [
 const referenceItemSchema = z.object({
   folderName: z.string().trim().min(1, "Folder name is required"),
   folderUrl: z.string().trim().min(1, "Folder link / URL is required"),
+});
+
+const interconnectionItemSchema = z.object({
+  connectionName: z.string().trim().min(1, "Connection name is required"),
+  ipAddress: z.string().trim().optional().nullable(),
 });
 
 function parseOptionalDate(raw: string | null | undefined): Date | null {
@@ -72,7 +78,16 @@ const createProjectSchema = z.object({
   goLiveDate: z.string().optional().nullable(),
   packageVersion: z.string().optional().nullable(),
   progressNote: z.string().optional().nullable(),
+  costEfficiencyBefore: z.string().optional().nullable(),
+  costEfficiencyAfter: z.string().optional().nullable(),
+  productivityBefore: z.string().optional().nullable(),
+  productivityAfter: z.string().optional().nullable(),
+  processBefore: z.string().optional().nullable(),
+  processAfter: z.string().optional().nullable(),
+  qualityRiskBefore: z.string().optional().nullable(),
+  qualityRiskAfter: z.string().optional().nullable(),
   references: z.array(referenceItemSchema).optional().default([]),
+  interconnections: z.array(interconnectionItemSchema).optional().default([]),
 });
 
 export async function createProjectAction(
@@ -103,6 +118,11 @@ export async function createProjectAction(
   const targetDate = parseOptionalDate(input.targetGoLiveDate);
 
   const created = await withAudit(async (tx) => {
+    const resolvedInterconnectionSummary =
+      input.interconnections.length > 0
+        ? formatInterconnectionsSummary(input.interconnections)
+        : trimOrNull(input.interconnection);
+
     const p = await tx.project.create({
       data: {
         projectCode,
@@ -112,7 +132,7 @@ export async function createProjectAction(
         lifecycleStatus: input.lifecycleStatus,
         priority: input.priority,
         description: trimOrNull(input.description),
-        interconnection: trimOrNull(input.interconnection),
+        interconnection: resolvedInterconnectionSummary,
         requiredSoftware: trimOrNull(input.requiredSoftware),
         productOwnerUnit: trimOrNull(input.productOwnerUnit),
         picUserName: trimOrNull(input.picUserName),
@@ -131,6 +151,14 @@ export async function createProjectAction(
         goLiveDate: parseOptionalDate(input.goLiveDate),
         packageVersion: trimOrNull(input.packageVersion),
         progressNote: trimOrNull(input.progressNote),
+        costEfficiencyBefore: trimOrNull(input.costEfficiencyBefore),
+        costEfficiencyAfter: trimOrNull(input.costEfficiencyAfter),
+        productivityBefore: trimOrNull(input.productivityBefore),
+        productivityAfter: trimOrNull(input.productivityAfter),
+        processBefore: trimOrNull(input.processBefore),
+        processAfter: trimOrNull(input.processAfter),
+        qualityRiskBefore: trimOrNull(input.qualityRiskBefore),
+        qualityRiskAfter: trimOrNull(input.qualityRiskAfter),
         isUnregistered: false,
         manualWebOverride: true,
         timelines: {
@@ -153,6 +181,17 @@ export async function createProjectAction(
               },
             }
           : {}),
+        ...(input.interconnections.length > 0
+          ? {
+              interconnections: {
+                create: input.interconnections.map((ic, idx) => ({
+                  connectionName: ic.connectionName,
+                  ipAddress: trimOrNull(ic.ipAddress),
+                  sortOrder: idx,
+                })),
+              },
+            }
+          : {}),
       },
     });
 
@@ -168,6 +207,15 @@ export async function createProjectAction(
         leadPicId: p.leadPicId,
         picUserName: p.picUserName,
         referencesCount: input.references.length,
+        interconnectionsCount: input.interconnections.length,
+        costEfficiencyBefore: p.costEfficiencyBefore,
+        costEfficiencyAfter: p.costEfficiencyAfter,
+        productivityBefore: p.productivityBefore,
+        productivityAfter: p.productivityAfter,
+        processBefore: p.processBefore,
+        processAfter: p.processAfter,
+        qualityRiskBefore: p.qualityRiskBefore,
+        qualityRiskAfter: p.qualityRiskAfter,
       },
       result: p,
     };
@@ -203,6 +251,14 @@ const updateProjectSchema = z.object({
   goLiveDate: z.string().optional().nullable(),
   packageVersion: z.string().optional().nullable(),
   progressNote: z.string().optional().nullable(),
+  costEfficiencyBefore: z.string().optional().nullable(),
+  costEfficiencyAfter: z.string().optional().nullable(),
+  productivityBefore: z.string().optional().nullable(),
+  productivityAfter: z.string().optional().nullable(),
+  processBefore: z.string().optional().nullable(),
+  processAfter: z.string().optional().nullable(),
+  qualityRiskBefore: z.string().optional().nullable(),
+  qualityRiskAfter: z.string().optional().nullable(),
   isUnregistered: z.boolean().optional(),
 });
 
@@ -258,6 +314,22 @@ export async function updateProjectAction(
       data.packageVersion = trimOrNull(patch.packageVersion);
     if (patch.progressNote !== undefined)
       data.progressNote = trimOrNull(patch.progressNote);
+    if (patch.costEfficiencyBefore !== undefined)
+      data.costEfficiencyBefore = trimOrNull(patch.costEfficiencyBefore);
+    if (patch.costEfficiencyAfter !== undefined)
+      data.costEfficiencyAfter = trimOrNull(patch.costEfficiencyAfter);
+    if (patch.productivityBefore !== undefined)
+      data.productivityBefore = trimOrNull(patch.productivityBefore);
+    if (patch.productivityAfter !== undefined)
+      data.productivityAfter = trimOrNull(patch.productivityAfter);
+    if (patch.processBefore !== undefined)
+      data.processBefore = trimOrNull(patch.processBefore);
+    if (patch.processAfter !== undefined)
+      data.processAfter = trimOrNull(patch.processAfter);
+    if (patch.qualityRiskBefore !== undefined)
+      data.qualityRiskBefore = trimOrNull(patch.qualityRiskBefore);
+    if (patch.qualityRiskAfter !== undefined)
+      data.qualityRiskAfter = trimOrNull(patch.qualityRiskAfter);
     if (patch.isUnregistered !== undefined)
       data.isUnregistered = patch.isUnregistered;
 
@@ -302,6 +374,14 @@ export async function updateProjectAction(
         goLiveDate: before.goLiveDate,
         packageVersion: before.packageVersion,
         progressNote: before.progressNote,
+        costEfficiencyBefore: before.costEfficiencyBefore,
+        costEfficiencyAfter: before.costEfficiencyAfter,
+        productivityBefore: before.productivityBefore,
+        productivityAfter: before.productivityAfter,
+        processBefore: before.processBefore,
+        processAfter: before.processAfter,
+        qualityRiskBefore: before.qualityRiskBefore,
+        qualityRiskAfter: before.qualityRiskAfter,
         isUnregistered: before.isUnregistered,
       },
       after: {
@@ -326,6 +406,14 @@ export async function updateProjectAction(
         goLiveDate: after.goLiveDate,
         packageVersion: after.packageVersion,
         progressNote: after.progressNote,
+        costEfficiencyBefore: after.costEfficiencyBefore,
+        costEfficiencyAfter: after.costEfficiencyAfter,
+        productivityBefore: after.productivityBefore,
+        productivityAfter: after.productivityAfter,
+        processBefore: after.processBefore,
+        processAfter: after.processAfter,
+        qualityRiskBefore: after.qualityRiskBefore,
+        qualityRiskAfter: after.qualityRiskAfter,
         isUnregistered: after.isUnregistered,
       },
       result: undefined,
@@ -467,6 +555,176 @@ export async function deleteProjectReferenceAction(
   return { ok: true };
 }
 
+// ───────────────────────────── ProjectInterconnection CRUD (1 Project -> Many Interconnections) ─────────────────────────────
+
+const createInterconnectionSchema = z.object({
+  projectId: z.string().min(1, "Project ID is required"),
+  connectionName: z.string().trim().min(1, "Connection name is required"),
+  ipAddress: z.string().trim().optional().nullable(),
+});
+
+export async function createProjectInterconnectionAction(
+  raw: z.input<typeof createInterconnectionSchema>,
+): Promise<ActionResult<{ id: string }>> {
+  const parsed = createInterconnectionSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Invalid interconnection input",
+    };
+  }
+  const input = parsed.data;
+
+  const created = await withAudit(async (tx) => {
+    await tx.project.findUniqueOrThrow({ where: { id: input.projectId } });
+    const count = await tx.projectInterconnection.count({
+      where: { projectId: input.projectId },
+    });
+    const item = await tx.projectInterconnection.create({
+      data: {
+        projectId: input.projectId,
+        connectionName: input.connectionName,
+        ipAddress: trimOrNull(input.ipAddress),
+        sortOrder: count,
+      },
+    });
+    const allItems = await tx.projectInterconnection.findMany({
+      where: { projectId: input.projectId },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    });
+    await tx.project.update({
+      where: { id: input.projectId },
+      data: {
+        interconnection: formatInterconnectionsSummary(allItems),
+        manualWebOverride: true,
+      },
+    });
+    return {
+      entityType: "ProjectInterconnection",
+      entityId: item.id,
+      action: AuditAction.CREATE,
+      source: ChangeSource.WEB,
+      after: {
+        projectId: item.projectId,
+        connectionName: item.connectionName,
+        ipAddress: item.ipAddress,
+      },
+      result: item,
+    };
+  });
+
+  safeRevalidatePath("/", "layout");
+  return { ok: true, data: { id: created.id } };
+}
+
+const updateInterconnectionSchema = z.object({
+  id: z.string().min(1, "Interconnection ID is required"),
+  connectionName: z.string().trim().min(1, "Connection name is required"),
+  ipAddress: z.string().trim().optional().nullable(),
+});
+
+export async function updateProjectInterconnectionAction(
+  raw: z.input<typeof updateInterconnectionSchema>,
+): Promise<ActionResult> {
+  const parsed = updateInterconnectionSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Invalid interconnection update",
+    };
+  }
+  const input = parsed.data;
+
+  await withAudit(async (tx) => {
+    const before = await tx.projectInterconnection.findUniqueOrThrow({
+      where: { id: input.id },
+    });
+    const after = await tx.projectInterconnection.update({
+      where: { id: input.id },
+      data: {
+        connectionName: input.connectionName,
+        ipAddress: trimOrNull(input.ipAddress),
+      },
+    });
+    const allItems = await tx.projectInterconnection.findMany({
+      where: { projectId: before.projectId },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    });
+    await tx.project.update({
+      where: { id: before.projectId },
+      data: {
+        interconnection: formatInterconnectionsSummary(allItems),
+        manualWebOverride: true,
+      },
+    });
+    return {
+      entityType: "ProjectInterconnection",
+      entityId: input.id,
+      action: AuditAction.UPDATE,
+      source: ChangeSource.WEB,
+      before: {
+        connectionName: before.connectionName,
+        ipAddress: before.ipAddress,
+      },
+      after: {
+        connectionName: after.connectionName,
+        ipAddress: after.ipAddress,
+      },
+      result: undefined,
+    };
+  });
+
+  safeRevalidatePath("/", "layout");
+  return { ok: true };
+}
+
+const deleteInterconnectionSchema = z.object({
+  id: z.string().min(1, "Interconnection ID is required"),
+});
+
+export async function deleteProjectInterconnectionAction(
+  raw: z.input<typeof deleteInterconnectionSchema> | string,
+): Promise<ActionResult> {
+  const payload = typeof raw === "string" ? { id: raw } : raw;
+  const parsed = deleteInterconnectionSchema.safeParse(payload);
+  if (!parsed.success) {
+    return { ok: false, error: "Invalid interconnection ID" };
+  }
+
+  await withAudit(async (tx) => {
+    const before = await tx.projectInterconnection.findUniqueOrThrow({
+      where: { id: parsed.data.id },
+    });
+    await tx.projectInterconnection.delete({ where: { id: parsed.data.id } });
+    const remaining = await tx.projectInterconnection.findMany({
+      where: { projectId: before.projectId },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    });
+    await tx.project.update({
+      where: { id: before.projectId },
+      data: {
+        interconnection: formatInterconnectionsSummary(remaining),
+        manualWebOverride: true,
+      },
+    });
+    return {
+      entityType: "ProjectInterconnection",
+      entityId: parsed.data.id,
+      action: AuditAction.DELETE,
+      source: ChangeSource.WEB,
+      before: {
+        projectId: before.projectId,
+        connectionName: before.connectionName,
+        ipAddress: before.ipAddress,
+      },
+      result: undefined,
+    };
+  });
+
+  safeRevalidatePath("/", "layout");
+  return { ok: true };
+}
+
 // ───────────────────────────── ProjectTimeline Phase & Project Delete ─────────────────────────────
 
 const updatePhaseSchema = z.object({
@@ -546,6 +804,7 @@ export interface ProjectCascadedCounts {
   robots: number;
   aliases: number;
   references: number;
+  interconnections: number;
 }
 
 const deleteProjectSchema = z.object({
@@ -572,6 +831,7 @@ export async function deleteProjectAction(
           robots: true,
           aliases: true,
           references: true,
+          interconnections: true,
         },
       },
     },
@@ -586,6 +846,7 @@ export async function deleteProjectAction(
     robots: target._count.robots,
     aliases: target._count.aliases,
     references: target._count.references,
+    interconnections: target._count.interconnections,
   };
 
   await withAudit(async (tx) => {

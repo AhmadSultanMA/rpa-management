@@ -223,8 +223,16 @@ model Project {
   endDate           DateTime?
   targetGoLiveDate  DateTime?
   goLiveDate        DateTime?
-  packageVersion    String?
-  progressNote      String?
+  packageVersion       String?
+  progressNote         String?
+  costEfficiencyBefore String?
+  costEfficiencyAfter  String?
+  productivityBefore   String?
+  productivityAfter    String?
+  processBefore        String?
+  processAfter         String?
+  qualityRiskBefore    String?
+  qualityRiskAfter     String?
   /// 0..100 — computed by the reconciler (Excel "% DONE" kept as initial value)
   overallProgress   Int              @default(0)
   recommendedStatus LifecycleStatus?
@@ -237,11 +245,12 @@ model Project {
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
 
-  aliases    ProjectAlias[]
-  references ProjectReference[]
-  timelines  ProjectTimeline[]
-  tasks      ToDoTask[]
-  robots     Robot[]
+  aliases          ProjectAlias[]
+  references       ProjectReference[]
+  interconnections ProjectInterconnection[]
+  timelines        ProjectTimeline[]
+  tasks            ToDoTask[]
+  robots           Robot[]
 
   @@index([lifecycleStatus])
   @@index([businessUnit])
@@ -257,6 +266,19 @@ model ProjectReference {
   sortOrder  Int      @default(0)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+
+  @@index([projectId, sortOrder])
+}
+
+model ProjectInterconnection {
+  id             String   @id @default(cuid())
+  projectId      String
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  connectionName String
+  ipAddress      String?
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   @@index([projectId, sortOrder])
 }

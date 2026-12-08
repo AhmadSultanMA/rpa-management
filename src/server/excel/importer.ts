@@ -28,6 +28,7 @@ import {
   rollupTasksToSpan,
 } from "../domain/sync-reconciler/rollup";
 import { computeDiff, recordAuditLog } from "../services/audit";
+import { parseLegacyInterconnections } from "./normalize/interconnections";
 import { normKey } from "./normalize/text";
 import { parseIpRpaSheet } from "./parsers/ip-rpa";
 import { parseManageRobotSheet } from "./parsers/manage-robot";
@@ -948,11 +949,23 @@ export async function executeWorkbookImport(
         };
 
         if (!existing) {
+          const parsedInterconns = parseLegacyInterconnections(p.interconnection);
           const created = await tx.project.create({
             data: {
               projectCode: nextProjectCode(),
               sourceKey: p.sourceKey,
               ...baseFields,
+              ...(parsedInterconns.length > 0
+                ? {
+                    interconnections: {
+                      create: parsedInterconns.map((ic, idx) => ({
+                        connectionName: ic.connectionName,
+                        ipAddress: ic.ipAddress,
+                        sortOrder: idx,
+                      })),
+                    },
+                  }
+                : {}),
             },
           });
           projectId = created.id;

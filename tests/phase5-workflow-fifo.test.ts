@@ -19,11 +19,15 @@ import { getProjectDetailData, getProjectsData } from "@/server/services/queries
 import { createPicAction } from "@/server/actions/pic-actions";
 import {
   createProjectAction,
+  createProjectInterconnectionAction,
   createProjectReferenceAction,
+  deleteProjectInterconnectionAction,
   deleteProjectReferenceAction,
   updateProjectAction,
+  updateProjectInterconnectionAction,
   updateProjectReferenceAction,
 } from "@/server/actions/project-actions";
+import { parseLegacyInterconnections } from "@/server/excel/normalize/interconnections";
 import { LOCAL_ADMIN_ACTOR_ID } from "@/server/services/active-pic";
 import {
   createTaskAction,
@@ -391,5 +395,93 @@ describe("Phase 5 — 1 Project/1 PIC Auto-Sync & Unified FIFO 24h Robot Timelin
     expect(disconnected).toBe(true);
     expect("projectReference" in freshClient).toBe(true);
     await freshClient.$disconnect();
+  });
+
+  it("parses legacy interconnections safely and supports Business Impact (Before/After) + ProjectInterconnection CRUD with SyncAuditLog", async () => {
+    // 1. Legacy parser unit assertions
+    expect(parseLegacyInterconnections("SMTP EmailFTP (10.0.17.45)")).toEqual([
+      { connectionName: "SMTP Email", ipAddress: null },
+      { connectionName: "FTP", ipAddress: "10.0.17.45" },
+    ]);
+    expect(
+      parseLegacyInterconnections(
+        "Teams Web, Web OCR, SFTP\nSFTP 10.0.1.243 Port 6969\nBPN (https://htel.atrbpn.go.id)",
+      ),
+    ).toEqual([
+      { connectionName: "Teams Web", ipAddress: null },
+      { connectionName: "Web OCR", ipAddress: null },
+      { connectionName: "SFTP", ipAddress: null },
+      { connectionName: "SFTP", ipAddress: "10.0.1.243:6969" },
+      { connectionName: "BPN", ipAddress: "https://htel.atrbpn.go.id" },
+    ]);
+
+    // 2. Create project with Business Impact + multi-interconnections
+    const created = await createProjectAction({
+      projectName: "Proyek Business Impact & Multi Interconnection",
+      businessUnit: "OPS",
+      costEfficiencyBefore: "Manual overtime 40 jam/bulan",
+      costEfficiencyAfter: "Hemat biaya lembur 80%",
+      productivityBefore: "Proses 20 transaksi/hari",
+      productivityAfter: "Proses 180 transaksi/hari",
+      processBefore: "Input manual multi-sheet",
+      processAfter: "Otomatisasi end-to-end RPA",
+      qualityRiskBefore: "Human error 4.5%",
+      qualityRiskAfter: "Error rate < 0.2% dengan audit log",
+      interconnections: [
+        { connectionName: "SMTP Email", ipAddress: null },
+        { connectionName: "FTP", ipAddress: "10.0.17.45" },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    const projectId = created.data!.id;
+
+    // 3. Update Business Impact via Overview action
+    const updated = await updateProjectAction({
+      id: projectId,
+      costEfficiencyAfter: "Hemat biaya lembur 85% setelah optimasi",
+    });
+    expect(updated.ok).toBe(true);
+
+    // 4. Add, update, and delete ProjectInterconnection items
+    const addConn = await createProjectInterconnectionAction({
+      projectId,
+      connectionName: "SFTP Prod",
+      ipAddress: "10.0.1.243:6969",
+    });
+    expect(addConn.ok).toBe(true);
+
+    const detailBefore = await getProjectDetailData(projectId);
+    expect(detailBefore?.project.costEfficiencyAfter).toBe(
+      "Hemat biaya lembur 85% setelah optimasi",
+    );
+    expect(detailBefore?.project.interconnections).toHaveLength(3);
+
+    const updConn = await updateProjectInterconnectionAction({
+      id: addConn.data!.id,
+      connectionName: "SFTP Prod Primary",
+      ipAddress: "10.0.1.244:6969",
+    });
+    expect(updConn.ok).toBe(true);
+
+    const delConn = await deleteProjectInterconnectionAction(
+      detailBefore!.project.interconnections[0].id,
+    );
+    expect(delConn.ok).toBe(true);
+
+    const detailAfter = await getProjectDetailData(projectId);
+    expect(detailAfter?.project.interconnections).toHaveLength(2);
+    expect(
+      detailAfter?.project.interconnections.map((c) => c.connectionName),
+    ).toEqual(["FTP", "SFTP Prod Primary"]);
+    expect(detailAfter?.project.interconnection).toContain("10.0.1.244:6969");
+
+    // 5. Verify SyncAuditLog recorded ProjectInterconnection mutations under Local Admin
+    const connAudits = await prisma.syncAuditLog.findMany({
+      where: { entityType: "ProjectInterconnection" },
+    });
+    expect(connAudits.length).toBeGreaterThanOrEqual(3);
+    expect(connAudits.every((a) => a.changedById === LOCAL_ADMIN_ACTOR_ID)).toBe(
+      true,
+    );
   });
 });

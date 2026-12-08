@@ -7,9 +7,11 @@ import {
   AlertTriangleIcon,
   ArrowRightIcon,
   FolderPlusIcon,
+  NetworkIcon,
   PlusIcon,
   SparklesIcon,
   Trash2Icon,
+  TrendingUpIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { LifecycleBadge } from "@/components/status-badge";
@@ -156,10 +158,20 @@ export function ProjectsWorkspace({
   const [newTargetDate, setNewTargetDate] = useState("");
   const [newGoLiveDate, setNewGoLiveDate] = useState("");
   const [newPkgVersion, setNewPkgVersion] = useState("");
-  const [newInterconn, setNewInterconn] = useState("");
   const [newSoftware, setNewSoftware] = useState("");
   const [newDesc, setNewDesc] = useState("");
   const [newProgressNote, setNewProgressNote] = useState("");
+  const [newCostBefore, setNewCostBefore] = useState("");
+  const [newCostAfter, setNewCostAfter] = useState("");
+  const [newProdBefore, setNewProdBefore] = useState("");
+  const [newProdAfter, setNewProdAfter] = useState("");
+  const [newProcBefore, setNewProcBefore] = useState("");
+  const [newProcAfter, setNewProcAfter] = useState("");
+  const [newQualBefore, setNewQualBefore] = useState("");
+  const [newQualAfter, setNewQualAfter] = useState("");
+  const [newInterconns, setNewInterconns] = useState<
+    Array<{ connectionName: string; ipAddress: string }>
+  >([]);
   const [newRefs, setNewRefs] = useState<
     Array<{ folderName: string; folderUrl: string }>
   >([]);
@@ -193,10 +205,18 @@ export function ProjectsWorkspace({
     setNewTargetDate("");
     setNewGoLiveDate("");
     setNewPkgVersion("");
-    setNewInterconn("");
     setNewSoftware("");
     setNewDesc("");
     setNewProgressNote("");
+    setNewCostBefore("");
+    setNewCostAfter("");
+    setNewProdBefore("");
+    setNewProdAfter("");
+    setNewProcBefore("");
+    setNewProcAfter("");
+    setNewQualBefore("");
+    setNewQualAfter("");
+    setNewInterconns([]);
     setNewRefs([]);
   };
 
@@ -209,6 +229,12 @@ export function ProjectsWorkspace({
     const cleanRefs = newRefs.filter(
       (r) => r.folderName.trim().length > 0 && r.folderUrl.trim().length > 0,
     );
+    const cleanInterconns = newInterconns
+      .filter((ic) => ic.connectionName.trim().length > 0)
+      .map((ic) => ({
+        connectionName: ic.connectionName.trim(),
+        ipAddress: ic.ipAddress.trim() || null,
+      }));
     startTransition(async () => {
       const res = await createProjectAction({
         projectName: newName,
@@ -231,10 +257,18 @@ export function ProjectsWorkspace({
         targetGoLiveDate: newTargetDate || null,
         goLiveDate: newGoLiveDate || null,
         packageVersion: newPkgVersion || null,
-        interconnection: newInterconn || null,
         requiredSoftware: newSoftware || null,
         description: newDesc || null,
         progressNote: newProgressNote || null,
+        costEfficiencyBefore: newCostBefore || null,
+        costEfficiencyAfter: newCostAfter || null,
+        productivityBefore: newProdBefore || null,
+        productivityAfter: newProdAfter || null,
+        processBefore: newProcBefore || null,
+        processAfter: newProcAfter || null,
+        qualityRiskBefore: newQualBefore || null,
+        qualityRiskAfter: newQualAfter || null,
+        interconnections: cleanInterconns,
         references: cleanRefs,
       });
       if (!res.ok) {
@@ -252,7 +286,7 @@ export function ProjectsWorkspace({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
-            Master Projects (Manage RPA)
+            Manage Usecase (Manage RPA)
           </h1>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             <span className="font-mono font-medium tabular-nums">
@@ -515,7 +549,7 @@ export function ProjectsWorkspace({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="mb-1 block font-medium">
                       Project Ref Raw
@@ -523,16 +557,6 @@ export function ProjectsWorkspace({
                     <Input
                       value={newRefRaw}
                       onChange={(e) => setNewRefRaw(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-medium">
-                      Interconnection
-                    </label>
-                    <Input
-                      value={newInterconn}
-                      onChange={(e) => setNewInterconn(e.target.value)}
                       className="h-8 text-xs"
                     />
                   </div>
@@ -571,6 +595,151 @@ export function ProjectsWorkspace({
                       className="text-xs"
                     />
                   </div>
+                </div>
+
+                {/* Optional Business Impact (Before & After) */}
+                <div className="space-y-2 rounded-lg border bg-muted/20 p-2.5">
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <TrendingUpIcon className="size-3.5 text-[#00A39D]" />
+                    Business Impact (Before &amp; After — Optional)
+                  </div>
+                  <div className="space-y-2">
+                    {(
+                      [
+                        {
+                          label: "Cost Efficiency",
+                          before: newCostBefore,
+                          setBefore: setNewCostBefore,
+                          after: newCostAfter,
+                          setAfter: setNewCostAfter,
+                        },
+                        {
+                          label: "Productivity",
+                          before: newProdBefore,
+                          setBefore: setNewProdBefore,
+                          after: newProdAfter,
+                          setAfter: setNewProdAfter,
+                        },
+                        {
+                          label: "Process",
+                          before: newProcBefore,
+                          setBefore: setNewProcBefore,
+                          after: newProcAfter,
+                          setAfter: setNewProcAfter,
+                        },
+                        {
+                          label: "Quality Risk",
+                          before: newQualBefore,
+                          setBefore: setNewQualBefore,
+                          after: newQualAfter,
+                          setAfter: setNewQualAfter,
+                        },
+                      ] as const
+                    ).map((impact) => (
+                      <div
+                        key={impact.label}
+                        className="rounded-md border bg-background p-2 space-y-1"
+                      >
+                        <div className="text-[11px] font-semibold">
+                          {impact.label}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="mb-0.5 block text-[10px] text-muted-foreground">
+                              Before
+                            </label>
+                            <Textarea
+                              rows={2}
+                              value={impact.before}
+                              onChange={(e) => impact.setBefore(e.target.value)}
+                              placeholder={`Before (${impact.label})...`}
+                              className="text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-0.5 block text-[10px] text-muted-foreground">
+                              After
+                            </label>
+                            <Textarea
+                              rows={2}
+                              value={impact.after}
+                              onChange={(e) => impact.setAfter(e.target.value)}
+                              placeholder={`After (${impact.label})...`}
+                              className="text-xs"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Optional Multi-Interconnection Builder */}
+                <div className="space-y-2 rounded-lg border bg-muted/20 p-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      <NetworkIcon className="size-3.5 text-[#00A39D]" />
+                      Interconnections (Optional, {newInterconns.length})
+                    </span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        setNewInterconns((prev) => [
+                          ...prev,
+                          { connectionName: "", ipAddress: "" },
+                        ])
+                      }
+                    >
+                      <PlusIcon className="size-3" /> Add Connection
+                    </Button>
+                  </div>
+                  {newInterconns.map((ic, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <Input
+                        value={ic.connectionName}
+                        onChange={(e) =>
+                          setNewInterconns((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, connectionName: e.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                        placeholder="Connection name (e.g. FTP, SMTP Email)"
+                        className="h-7 flex-1 text-xs"
+                      />
+                      <Input
+                        value={ic.ipAddress}
+                        onChange={(e) =>
+                          setNewInterconns((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, ipAddress: e.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                        placeholder="IP / Host (optional, e.g. 10.0.17.45)"
+                        className="h-7 flex-1 font-mono text-xs"
+                      />
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        onClick={() =>
+                          setNewInterconns((prev) =>
+                            prev.filter((_, i) => i !== idx),
+                          )
+                        }
+                        aria-label="Remove interconnection row"
+                      >
+                        <Trash2Icon className="size-3.5 text-rose-500" />
+                      </Button>
+                    </div>
+                  ))}
                 </div>
 
                 {/* Optional Multi-Reference Builder */}

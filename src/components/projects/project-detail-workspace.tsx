@@ -22,11 +22,13 @@ import {
   FolderIcon,
   HistoryIcon,
   InfoIcon,
+  NetworkIcon,
   PencilIcon,
   PlusIcon,
   SaveIcon,
   SparklesIcon,
   Trash2Icon,
+  TrendingUpIcon,
   UserCheckIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -77,10 +79,13 @@ import {
   TASK_STATUS_META,
 } from "@/lib/tokens";
 import {
+  createProjectInterconnectionAction,
   createProjectReferenceAction,
   deleteProjectAction,
+  deleteProjectInterconnectionAction,
   deleteProjectReferenceAction,
   updateProjectAction,
+  updateProjectInterconnectionAction,
   updateProjectPhaseAction,
   updateProjectReferenceAction,
 } from "@/server/actions/project-actions";
@@ -114,6 +119,14 @@ export interface ProjectDetailDto {
   requiredSoftware: string | null;
   description: string | null;
   progressNote: string | null;
+  costEfficiencyBefore: string | null;
+  costEfficiencyAfter: string | null;
+  productivityBefore: string | null;
+  productivityAfter: string | null;
+  processBefore: string | null;
+  processAfter: string | null;
+  qualityRiskBefore: string | null;
+  qualityRiskAfter: string | null;
   packageVersion: string | null;
   startDate: string | null;
   endDate: string | null;
@@ -126,6 +139,12 @@ export interface ProjectDetailDto {
     id: string;
     folderName: string;
     folderUrl: string;
+    sortOrder: number;
+  }>;
+  interconnections: Array<{
+    id: string;
+    connectionName: string;
+    ipAddress: string | null;
     sortOrder: number;
   }>;
   phases: Array<{
@@ -211,10 +230,17 @@ export function ProjectDetailWorkspace({
   const [ovTargetGoLive, setOvTargetGoLive] = useState(project.targetGoLiveDate ?? "");
   const [ovGoLiveDate, setOvGoLiveDate] = useState(project.goLiveDate ?? "");
   const [ovPkgVersion, setOvPkgVersion] = useState(project.packageVersion ?? "");
-  const [ovInterconn, setOvInterconn] = useState(project.interconnection ?? "");
   const [ovSoftware, setOvSoftware] = useState(project.requiredSoftware ?? "");
   const [ovDesc, setOvDesc] = useState(project.description ?? "");
   const [ovProgressNote, setOvProgressNote] = useState(project.progressNote ?? "");
+  const [ovCostBefore, setOvCostBefore] = useState(project.costEfficiencyBefore ?? "");
+  const [ovCostAfter, setOvCostAfter] = useState(project.costEfficiencyAfter ?? "");
+  const [ovProdBefore, setOvProdBefore] = useState(project.productivityBefore ?? "");
+  const [ovProdAfter, setOvProdAfter] = useState(project.productivityAfter ?? "");
+  const [ovProcBefore, setOvProcBefore] = useState(project.processBefore ?? "");
+  const [ovProcAfter, setOvProcAfter] = useState(project.processAfter ?? "");
+  const [ovQualBefore, setOvQualBefore] = useState(project.qualityRiskBefore ?? "");
+  const [ovQualAfter, setOvQualAfter] = useState(project.qualityRiskAfter ?? "");
 
   // Multi-reference form state
   const [newFolderName, setNewFolderName] = useState("");
@@ -222,6 +248,13 @@ export function ProjectDetailWorkspace({
   const [editingRefId, setEditingRefId] = useState<string | null>(null);
   const [editFolderName, setEditFolderName] = useState("");
   const [editFolderUrl, setEditFolderUrl] = useState("");
+
+  // Multi-interconnection form state
+  const [newConnName, setNewConnName] = useState("");
+  const [newConnIp, setNewConnIp] = useState("");
+  const [editingConnId, setEditingConnId] = useState<string | null>(null);
+  const [editConnName, setEditConnName] = useState("");
+  const [editConnIp, setEditConnIp] = useState("");
 
   // Quick Add Task state (inherits single Project PIC automatically, no slider)
   const [taskTitle, setTaskTitle] = useState("");
@@ -325,23 +358,23 @@ export function ProjectDetailWorkspace({
       bars.length === 0
         ? []
         : [
-            {
-              picId: picKey,
-              fullName: picDisplayName,
-              team: "Project PIC",
-              peakLoad,
-              overloadDays,
-              highLoadDays,
-              worstLevel:
-                overloadDays > 0
-                  ? "Overload"
-                  : highLoadDays > 0
-                    ? "High Load"
-                    : "Normal",
-              dailyLoads: daily,
-              tasks: bars,
-            },
-          ];
+          {
+            picId: picKey,
+            fullName: picDisplayName,
+            team: "Project PIC",
+            peakLoad,
+            overloadDays,
+            highLoadDays,
+            worstLevel:
+              overloadDays > 0
+                ? "Overload"
+                : highLoadDays > 0
+                  ? "High Load"
+                  : "Normal",
+            dailyLoads: daily,
+            tasks: bars,
+          },
+        ];
 
     return { rangeStart, rangeEnd, lanes };
   }, [project, todayIso]);
@@ -387,7 +420,7 @@ export function ProjectDetailWorkspace({
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary"
           >
             <ArrowLeftIcon className="size-3.5" />
-            Back to Master Projects
+            Back to Manage Usecase
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -962,10 +995,17 @@ export function ProjectDetailWorkspace({
                   targetGoLiveDate: ovTargetGoLive || null,
                   goLiveDate: ovGoLiveDate || null,
                   packageVersion: ovPkgVersion || null,
-                  interconnection: ovInterconn || null,
                   requiredSoftware: ovSoftware || null,
                   description: ovDesc || null,
                   progressNote: ovProgressNote || null,
+                  costEfficiencyBefore: ovCostBefore || null,
+                  costEfficiencyAfter: ovCostAfter || null,
+                  productivityBefore: ovProdBefore || null,
+                  productivityAfter: ovProdAfter || null,
+                  processBefore: ovProcBefore || null,
+                  processAfter: ovProcAfter || null,
+                  qualityRiskBefore: ovQualBefore || null,
+                  qualityRiskAfter: ovQualAfter || null,
                 });
                 if (!res.ok) {
                   toast.error(res.error ?? "Failed to save project details");
@@ -1198,23 +1238,13 @@ export function ProjectDetailWorkspace({
                   </div>
                 </div>
 
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block font-medium">Interconnection</label>
-                    <Input
-                      value={ovInterconn}
-                      onChange={(e) => setOvInterconn(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-medium">Required Software</label>
-                    <Input
-                      value={ovSoftware}
-                      onChange={(e) => setOvSoftware(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
+                <div>
+                  <label className="mb-1 block font-medium">Required Software</label>
+                  <Input
+                    value={ovSoftware}
+                    onChange={(e) => setOvSoftware(e.target.value)}
+                    className="h-8 text-xs"
+                  />
                 </div>
 
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -1237,12 +1267,252 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                 </div>
+
+                {/* Business Impact (Before & After) */}
+                <div className="space-y-2.5 rounded-lg border bg-muted/15 p-3">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold">
+                    <TrendingUpIcon className="size-3.5 text-[#00A39D]" />
+                    Business Impact (Before &amp; After)
+                  </div>
+                  <div className="space-y-2.5">
+                    {(
+                      [
+                        {
+                          label: "Cost Efficiency",
+                          before: ovCostBefore,
+                          setBefore: setOvCostBefore,
+                          after: ovCostAfter,
+                          setAfter: setOvCostAfter,
+                        },
+                        {
+                          label: "Productivity",
+                          before: ovProdBefore,
+                          setBefore: setOvProdBefore,
+                          after: ovProdAfter,
+                          setAfter: setOvProdAfter,
+                        },
+                        {
+                          label: "Process",
+                          before: ovProcBefore,
+                          setBefore: setOvProcBefore,
+                          after: ovProcAfter,
+                          setAfter: setOvProcAfter,
+                        },
+                        {
+                          label: "Quality Risk",
+                          before: ovQualBefore,
+                          setBefore: setOvQualBefore,
+                          after: ovQualAfter,
+                          setAfter: setOvQualAfter,
+                        },
+                      ] as const
+                    ).map((impact) => (
+                      <div
+                        key={impact.label}
+                        className="rounded-md border bg-background p-2.5 space-y-1.5"
+                      >
+                        <div className="text-xs font-semibold text-foreground">
+                          {impact.label}
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                              Before
+                            </label>
+                            <Textarea
+                              rows={3}
+                              value={impact.before}
+                              onChange={(e) => impact.setBefore(e.target.value)}
+                              placeholder={`Kondisi sebelum otomasi (${impact.label})...`}
+                              className="text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                              After
+                            </label>
+                            <Textarea
+                              rows={3}
+                              value={impact.after}
+                              onChange={(e) => impact.setAfter(e.target.value)}
+                              placeholder={`Dampak sesudah otomasi (${impact.label})...`}
+                              className="text-xs"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </CardContent>
             </Card>
           </form>
 
-          {/* Multi-Reference Section (1 Project -> Many Folder References) */}
+          {/* Multi-Interconnection & Multi-Reference Sections */}
           <div className="grid gap-4 lg:grid-cols-2">
+            {/* Multi-Interconnection Section (1 Project -> Many Interconnections) */}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                  <NetworkIcon className="size-4 text-[#00A39D]" />
+                  Interconnections ({project.interconnections.length} Connections)
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Add, edit, or remove multiple system connections (Nama Connection &amp; IP / Host) for this project.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!newConnName.trim()) return;
+                    startTransition(async () => {
+                      const res = await createProjectInterconnectionAction({
+                        projectId: project.id,
+                        connectionName: newConnName,
+                        ipAddress: newConnIp || null,
+                      });
+                      if (!res.ok) {
+                        toast.error(res.error ?? "Failed to add interconnection");
+                        return;
+                      }
+                      setNewConnName("");
+                      setNewConnIp("");
+                      toast.success("Interconnection added");
+                    });
+                  }}
+                  className="flex flex-wrap gap-2"
+                >
+                  <Input
+                    required
+                    value={newConnName}
+                    onChange={(e) => setNewConnName(e.target.value)}
+                    placeholder="Connection name (e.g. FTP, SMTP Email, SFTP)"
+                    className="h-8 min-w-36 flex-1 text-xs"
+                  />
+                  <Input
+                    value={newConnIp}
+                    onChange={(e) => setNewConnIp(e.target.value)}
+                    placeholder="IP / Host (optional, e.g. 10.0.17.45)"
+                    className="h-8 min-w-40 flex-1 font-mono text-xs"
+                  />
+                  <Button type="submit" size="sm" disabled={isPending}>
+                    <PlusIcon className="size-3.5" /> Add
+                  </Button>
+                </form>
+
+                {project.interconnections.length === 0 ? (
+                  <p className="py-4 text-center text-muted-foreground">
+                    No interconnections added yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {project.interconnections.map((ic) => {
+                      const isEditing = editingConnId === ic.id;
+                      return (
+                        <div
+                          key={ic.id}
+                          className="rounded-lg border bg-muted/15 p-2.5"
+                        >
+                          {isEditing ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Input
+                                value={editConnName}
+                                onChange={(e) => setEditConnName(e.target.value)}
+                                placeholder="Connection name"
+                                className="h-7 flex-1 text-xs"
+                              />
+                              <Input
+                                value={editConnIp}
+                                onChange={(e) => setEditConnIp(e.target.value)}
+                                placeholder="IP / Host (optional)"
+                                className="h-7 flex-1 font-mono text-xs"
+                              />
+                              <Button
+                                type="button"
+                                size="xs"
+                                disabled={isPending}
+                                onClick={() => {
+                                  startTransition(async () => {
+                                    const res =
+                                      await updateProjectInterconnectionAction({
+                                        id: ic.id,
+                                        connectionName: editConnName,
+                                        ipAddress: editConnIp || null,
+                                      });
+                                    if (!res.ok) {
+                                      toast.error(res.error ?? "Update failed");
+                                      return;
+                                    }
+                                    setEditingConnId(null);
+                                    toast.success("Interconnection updated");
+                                  });
+                                }}
+                              >
+                                Save
+                              </Button>
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="ghost"
+                                onClick={() => setEditingConnId(null)}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="truncate font-semibold">
+                                  {ic.connectionName}
+                                </div>
+                                <div className="truncate font-mono text-[11px] tabular-nums text-muted-foreground">
+                                  {ic.ipAddress ? ic.ipAddress : "No IP / Host"}
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <Button
+                                  type="button"
+                                  size="icon-xs"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setEditingConnId(ic.id);
+                                    setEditConnName(ic.connectionName);
+                                    setEditConnIp(ic.ipAddress ?? "");
+                                  }}
+                                  aria-label={`Edit interconnection ${ic.connectionName}`}
+                                >
+                                  <PencilIcon className="size-3" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="icon-xs"
+                                  variant="ghost"
+                                  disabled={isPending}
+                                  onClick={() => {
+                                    startTransition(async () => {
+                                      await deleteProjectInterconnectionAction(
+                                        ic.id,
+                                      );
+                                      toast.success("Interconnection removed");
+                                    });
+                                  }}
+                                  aria-label={`Delete interconnection ${ic.connectionName}`}
+                                >
+                                  <Trash2Icon className="size-3 text-rose-500" />
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Multi-Reference Section (1 Project -> Many Folder References) */}
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center gap-2 text-sm font-semibold">

@@ -443,6 +443,7 @@ describe("Phase 4 — Full 6-Entity CRUD, Local Admin Audit & Capacity Guards", 
       robots: 1,
       aliases: 0,
       references: 0,
+      interconnections: 0,
     });
 
     expect(await prisma.project.findUnique({ where: { id: projectId } })).toBeNull();

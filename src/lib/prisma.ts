@@ -42,11 +42,18 @@ function syncGeneratedSchemaAndGetStamp(): string {
 }
 
 function hasCurrentSchema(client: PrismaClient): boolean {
-  if (!("projectReference" in (client as object))) return false;
+  if (
+    !("projectReference" in (client as object)) ||
+    !("projectInterconnection" in (client as object))
+  ) {
+    return false;
+  }
   const projectFields = (client as unknown as PrismaRuntimeModelShape)
     ._runtimeDataModel?.models?.Project?.fields;
   return Array.isArray(projectFields)
-    ? projectFields.some((f) => f.name === "references")
+    ? projectFields.some((f) => f.name === "references") &&
+        projectFields.some((f) => f.name === "interconnections") &&
+        projectFields.some((f) => f.name === "costEfficiencyBefore")
     : true;
 }
 

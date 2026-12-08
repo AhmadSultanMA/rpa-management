@@ -414,6 +414,7 @@ export async function getProjectDetailData(projectId: string) {
       include: {
         leadPic: true,
         references: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+        interconnections: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
         timelines: { orderBy: { phase: "asc" } },
         tasks: {
           include: {
