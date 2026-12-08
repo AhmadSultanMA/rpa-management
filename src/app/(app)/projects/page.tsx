@@ -101,7 +101,7 @@ export default function ProjectsPage({
     <Suspense
       fallback={
         <div className="py-12 text-center text-xs text-muted-foreground">
-          Loading Master Projects...
+          Loading Manage Usecase...
         </div>
       }
     >

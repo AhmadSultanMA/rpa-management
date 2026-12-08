@@ -21,14 +21,14 @@ export const NAV_ITEMS = [
   },
   {
     href: "/projects",
-    label: "Master Projects",
+    label: "Manage Usecase",
     shortLabel: "Manage RPA",
     icon: FolderKanbanIcon,
     preserveFilters: true,
   },
   {
     href: "/infrastructure",
-    label: "Infrastructure & Licenses",
+    label: "Manage Robots",
     shortLabel: "IP RPA & SFTP",
     icon: ServerIcon,
     preserveFilters: true,

@@ -494,7 +494,7 @@ export function PicDirectory({ pics }: { pics: PicDirectoryItemDto[] }) {
                   <ul className="list-inside list-disc space-y-0.5 font-mono text-[11px] tabular-nums">
                     <li>Assigned To-Do Tasks: {serverBlockers.tasks}</li>
                     <li>Baseline Tasks: {serverBlockers.baselineTasks}</li>
-                    <li>Master Projects (PIC Dev): {serverBlockers.ledProjects}</li>
+                    <li>Manage Usecases (PIC Dev): {serverBlockers.ledProjects}</li>
                     <li>SDLC Timeline Phases: {serverBlockers.timelines}</li>
                     <li>Infrastructure Servers: {serverBlockers.servers}</li>
                   </ul>

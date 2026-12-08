@@ -153,7 +153,7 @@ export function TasksWorkspace({
             <span className="font-mono font-medium tabular-nums">
               {tasks.length}
             </span>{" "}
-            tasks • 1 Project — 1 PIC — Many Tasks • Status edits auto-sync with PIC Timeline &amp; Master Projects
+            tasks • 1 Project — 1 PIC — Many Tasks • Status edits auto-sync with PIC Timeline &amp; Projects
           </p>
         </div>
 

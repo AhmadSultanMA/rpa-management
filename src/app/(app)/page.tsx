@@ -44,7 +44,7 @@ async function DashboardContent({
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Executive Dashboard</h1>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            Real-time portfolio health across Master Projects, PIC Workload, Bot Operations &amp; Licenses
+            Real-time portfolio health across Manage Usecase, PIC Workload, Bot Operations &amp; Licenses
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
