@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { parseGlobalFilters } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
 import { todayUtc, toIsoDate } from "@/server/excel/normalize/dates";
 import {
@@ -6,13 +7,17 @@ import {
   renderComplianceMarkdown,
 } from "@/server/export/compliance-report";
 import {
+  buildUsecaseReviewRows,
+  generateUsecaseReviewWorkbook,
+} from "@/server/export/usecase-review";
+import {
   buildWeeklyDigestData,
   renderWeeklyDigestMarkdown,
 } from "@/server/export/weekly-digest";
 import { generateFullWorkbookSnapshot } from "@/server/export/workbook-export";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ report: string }> },
 ) {
   await connection();
@@ -59,8 +64,33 @@ export async function GET(
     });
   }
 
+  if (report === "usecase-review") {
+    const url = new URL(request.url);
+    const idsParam = url.searchParams.get("ids") ?? "";
+    const ids = idsParam
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const rawParams: Record<string, string | undefined> = {};
+    for (const [k, v] of url.searchParams.entries()) {
+      rawParams[k] = v;
+    }
+    const filters = parseGlobalFilters(rawParams);
+    const rows = await buildUsecaseReviewRows(prisma, { filters, ids });
+    const buffer = generateUsecaseReviewWorkbook(rows);
+    return new Response(new Uint8Array(buffer), {
+      status: 200,
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="rpa-usecase-review-${dateSlug}.xlsx"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
   return Response.json(
-    { error: `Unknown export report "${report}". Valid: workbook, weekly-digest, compliance` },
+    { error: `Unknown export report "${report}". Valid: workbook, weekly-digest, compliance, usecase-review` },
     { status: 404 },
   );
 }

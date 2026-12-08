@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { LifecycleStatus, Priority } from "@prisma/client";
 import {
   AlertTriangleIcon,
   ArrowRightIcon,
+  DownloadIcon,
+  EyeIcon,
   FolderPlusIcon,
   NetworkIcon,
   PlusIcon,
@@ -123,8 +126,10 @@ export function ProjectsWorkspace({
   projects: ProjectRowDto[];
   pics: PicOptionDto[];
 }) {
+  const searchParams = useSearchParams();
   const [showRetired, setShowRetired] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [isPending, startTransition] = useTransition();
 
   const sortedPics = useMemo(() => {
@@ -183,6 +188,59 @@ export function ProjectsWorkspace({
         : projects.filter((p) => p.lifecycleStatus !== "RETIRED"),
     [projects, showRetired],
   );
+
+  const visibleSelectedIds = useMemo(
+    () =>
+      visibleProjects
+        .filter((p) => selectedIds.has(p.id))
+        .map((p) => p.id),
+    [visibleProjects, selectedIds],
+  );
+  const allVisibleSelected =
+    visibleProjects.length > 0 &&
+    visibleSelectedIds.length === visibleProjects.length;
+
+  const buildReviewQuery = (overrideIds?: string[]) => {
+    const next = new URLSearchParams(searchParams.toString());
+    const idsToUse = overrideIds ?? visibleSelectedIds;
+    if (idsToUse.length > 0) {
+      next.set("ids", idsToUse.join(","));
+    } else {
+      next.delete("ids");
+    }
+    return next.toString();
+  };
+
+  const reviewHref = (() => {
+    const qs = buildReviewQuery();
+    return qs
+      ? `/reports/print/usecase-review?${qs}`
+      : "/reports/print/usecase-review";
+  })();
+
+  const exportExcelHref = (() => {
+    const qs = buildReviewQuery();
+    return qs
+      ? `/api/export/usecase-review?${qs}`
+      : "/api/export/usecase-review";
+  })();
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(visibleProjects.map((p) => p.id)));
+    }
+  };
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const resetCreateForm = () => {
     setNewName("");
@@ -285,18 +343,44 @@ export function ProjectsWorkspace({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            Manage Usecase (Manage RPA)
-          </h1>
+          <h1 className="text-2xl font-bold tracking-tight">Manage Usecase</h1>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             <span className="font-mono font-medium tabular-nums">
               {visibleProjects.length}
             </span>{" "}
-            projects • Click any project to open its dedicated detail workspace (1 Project — 1 PIC — Many Tasks)
+            usecases
+            {visibleSelectedIds.length > 0 && (
+              <span>
+                {" "}
+                •{" "}
+                <strong className="font-mono text-[#00A39D]">
+                  {visibleSelectedIds.length} terpilih
+                </strong>
+              </span>
+            )}{" "}
+            • Centang untuk preview/ekspor terpadu atau klik nama usecase untuk detail (1 Usecase — 1 PIC — Banyak Task)
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={reviewHref}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#00A39D]/40 bg-[#00A39D]/10 px-3 text-xs font-medium text-[#006D68] hover:bg-[#00A39D]/20 dark:text-[#5eead4]"
+          >
+            <EyeIcon className="size-3.5" />
+            {visibleSelectedIds.length > 0
+              ? `Preview Terpadu (${visibleSelectedIds.length})`
+              : `Preview Semua (${visibleProjects.length})`}
+          </Link>
+          <a
+            href={exportExcelHref}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-3 text-xs font-medium hover:bg-muted"
+          >
+            <DownloadIcon className="size-3.5" />
+            {visibleSelectedIds.length > 0
+              ? `Export Excel (${visibleSelectedIds.length})`
+              : "Export Excel (Filter)"}
+          </a>
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <input
               type="checkbox"
@@ -819,77 +903,110 @@ export function ProjectsWorkspace({
         </div>
       </div>
 
-      {/* Compact Project Directory: Main Project / Process + Status only */}
+      {/* Compact Usecase Directory with Checklist Preview & Export */}
       <div className="overflow-hidden rounded-xl border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-10 text-center">
+                <input
+                  type="checkbox"
+                  aria-label="Select all visible usecases"
+                  checked={allVisibleSelected}
+                  onChange={toggleSelectAllVisible}
+                  className="size-3.5 accent-[#00A39D]"
+                />
+              </TableHead>
               <TableHead className="text-xs">Main Project / Process</TableHead>
               <TableHead className="w-64 text-xs">Status</TableHead>
-              <TableHead className="w-24 text-right text-xs" />
+              <TableHead className="w-44 text-right text-xs">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {visibleProjects.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={3}
+                  colSpan={4}
                   className="py-10 text-center text-xs text-muted-foreground"
                 >
-                  No projects match active filters.
+                  No usecases match active filters.
                 </TableCell>
               </TableRow>
             ) : (
-              visibleProjects.map((p) => (
-                <TableRow key={p.id} className="group hover:bg-muted/40">
-                  <TableCell className="py-2.5">
-                    <Link
-                      href={`/projects/${p.id}`}
-                      className="flex flex-wrap items-center gap-2 font-medium text-foreground hover:text-primary"
-                    >
-                      <span>{p.projectName}</span>
-                      {p.isUnregistered && (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                          <AlertTriangleIcon className="size-2.5" /> Unregistered
-                        </span>
-                      )}
-                      {p.recommendedStatus === "LIVE" && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            startTransition(async () => {
-                              const res = await updateProjectAction({
-                                id: p.id,
-                                lifecycleStatus: "LIVE",
+              visibleProjects.map((p) => {
+                const isChecked = selectedIds.has(p.id);
+                return (
+                  <TableRow
+                    key={p.id}
+                    className={`group hover:bg-muted/40 ${isChecked ? "bg-[#00A39D]/5" : ""}`}
+                  >
+                    <TableCell className="py-2.5 text-center">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${p.projectName}`}
+                        checked={isChecked}
+                        onChange={() => toggleSelectOne(p.id)}
+                        className="size-3.5 accent-[#00A39D]"
+                      />
+                    </TableCell>
+                    <TableCell className="py-2.5">
+                      <Link
+                        href={`/projects/${p.id}`}
+                        className="flex flex-wrap items-center gap-2 font-medium text-foreground hover:text-primary"
+                      >
+                        <span>{p.projectName}</span>
+                        {p.isUnregistered && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                            <AlertTriangleIcon className="size-2.5" /> Unregistered
+                          </span>
+                        )}
+                        {p.recommendedStatus === "LIVE" && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              startTransition(async () => {
+                                const res = await updateProjectAction({
+                                  id: p.id,
+                                  lifecycleStatus: "LIVE",
+                                });
+                                if (res.ok) toast.success("Project promoted to Live");
                               });
-                              if (res.ok) toast.success("Project promoted to Live");
-                            });
-                          }}
-                          className="inline-flex items-center gap-0.5 rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 hover:bg-teal-500/25 dark:text-teal-300"
+                            }}
+                            className="inline-flex items-center gap-0.5 rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 hover:bg-teal-500/25 dark:text-teal-300"
+                          >
+                            <SparklesIcon className="size-2.5" /> Promote to Live
+                          </button>
+                        )}
+                      </Link>
+                    </TableCell>
+
+                    <TableCell className="py-2.5">
+                      <LifecycleBadge status={p.lifecycleStatus} />
+                    </TableCell>
+
+                    <TableCell className="py-2.5 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <Link
+                          href={`/reports/print/usecase-review?${buildReviewQuery([p.id])}`}
+                          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground transition hover:border-[#00A39D]/40 hover:text-[#00A39D]"
                         >
-                          <SparklesIcon className="size-2.5" /> Promote to Live
-                        </button>
-                      )}
-                    </Link>
-                  </TableCell>
-
-                  <TableCell className="py-2.5">
-                    <LifecycleBadge status={p.lifecycleStatus} />
-                  </TableCell>
-
-                  <TableCell className="py-2.5 text-right">
-                    <Link
-                      href={`/projects/${p.id}`}
-                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground transition group-hover:border-primary/40 group-hover:text-primary"
-                    >
-                      Detail
-                      <ArrowRightIcon className="size-3" />
-                    </Link>
-                  </TableCell>
-                </TableRow>
-              ))
+                          <EyeIcon className="size-3" />
+                          Preview
+                        </Link>
+                        <Link
+                          href={`/projects/${p.id}`}
+                          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground transition group-hover:border-primary/40 group-hover:text-primary"
+                        >
+                          Detail
+                          <ArrowRightIcon className="size-3" />
+                        </Link>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })
             )}
           </TableBody>
         </Table>

@@ -8,6 +8,7 @@ import {
 } from "@prisma/client";
 import { GlobalFilters } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
+import { CORE_ASP_PICS } from "@/lib/tokens";
 import {
   CapacityTier,
   DEFAULT_CAPACITY_TIERS,
@@ -69,7 +70,7 @@ export async function getAppShellData() {
   };
 }
 
-function buildProjectWhere(filters: GlobalFilters): Prisma.ProjectWhereInput {
+export function buildProjectWhere(filters: GlobalFilters): Prisma.ProjectWhereInput {
   const where: Prisma.ProjectWhereInput = {};
   if (filters.project) where.id = filters.project;
   if (filters.status) where.lifecycleStatus = filters.status;
@@ -266,8 +267,17 @@ export async function getDashboardData(filters: GlobalFilters) {
     (l) => l.eval.status === "Unknown",
   ).length;
 
-  // Workload distribution per developer PIC
+  // Workload distribution strictly for the 4 primary ASP PICs
+  const corePicOrder = new Map<string, number>(
+    CORE_ASP_PICS.map((name, idx) => [name.toLowerCase(), idx]),
+  );
   const workloadByPic = pics
+    .filter((pic) => corePicOrder.has(pic.fullName.toLowerCase()))
+    .sort(
+      (a, b) =>
+        (corePicOrder.get(a.fullName.toLowerCase()) ?? 99) -
+        (corePicOrder.get(b.fullName.toLowerCase()) ?? 99),
+    )
     .map((pic) => {
       const picTasks = tasks.filter((t) => t.picId === pic.id);
       const active = picTasks.filter((t) => t.status !== TaskStatus.DONE);
@@ -285,9 +295,126 @@ export async function getDashboardData(filters: GlobalFilters) {
         doneCount: done.length,
         totalCount: picTasks.length,
       };
+    });
+
+  // PLAN RPA 2027 Executive Summary: portfolio composition, owner/unit breakdown, top use cases
+  const onHoldCount = projects.filter(
+    (p) => p.lifecycleStatus === LifecycleStatus.ON_HOLD,
+  ).length;
+  const retiredCount = projects.filter(
+    (p) => p.lifecycleStatus === LifecycleStatus.RETIRED,
+  ).length;
+  const inFlightCount = Math.max(
+    0,
+    projects.length - liveProjects.length - onHoldCount - retiredCount,
+  );
+
+  const unitMap = new Map<
+    string,
+    {
+      unit: string;
+      totalCount: number;
+      liveCount: number;
+      inFlightCount: number;
+      sampleUseCases: Array<{
+        id: string;
+        projectCode: string;
+        projectName: string;
+        lifecycleStatus: LifecycleStatus;
+      }>;
+    }
+  >();
+  for (const p of projects) {
+    const unitKey = p.businessUnit?.trim() || "OTHER";
+    const entry = unitMap.get(unitKey) ?? {
+      unit: unitKey,
+      totalCount: 0,
+      liveCount: 0,
+      inFlightCount: 0,
+      sampleUseCases: [],
+    };
+    entry.totalCount++;
+    if (p.lifecycleStatus === LifecycleStatus.LIVE) {
+      entry.liveCount++;
+    } else if (
+      p.lifecycleStatus !== LifecycleStatus.RETIRED &&
+      p.lifecycleStatus !== LifecycleStatus.ON_HOLD
+    ) {
+      entry.inFlightCount++;
+    }
+    if (entry.sampleUseCases.length < 3) {
+      entry.sampleUseCases.push({
+        id: p.id,
+        projectCode: p.projectCode,
+        projectName: p.projectName,
+        lifecycleStatus: p.lifecycleStatus,
+      });
+    }
+    unitMap.set(unitKey, entry);
+  }
+
+  const priorityUnitOrder = new Map<string, number>([
+    ["CTG", 0],
+    ["DBO", 1],
+    ["FCG", 2],
+  ]);
+  const unitBreakdown = Array.from(unitMap.values()).sort((a, b) => {
+    const pa = priorityUnitOrder.get(a.unit.toUpperCase()) ?? 99;
+    const pb = priorityUnitOrder.get(b.unit.toUpperCase()) ?? 99;
+    if (pa !== pb) return pa - pb;
+    return b.totalCount - a.totalCount || a.unit.localeCompare(b.unit);
+  });
+
+  const priorityScore: Record<string, number> = {
+    CRITICAL: 0,
+    HIGH: 1,
+    MEDIUM: 2,
+    LOW: 3,
+    NON_ACTIVE: 4,
+  };
+  const robotsCountByProject = new Map<string, number>();
+  for (const r of robotsRaw) {
+    robotsCountByProject.set(
+      r.projectId,
+      (robotsCountByProject.get(r.projectId) ?? 0) + 1,
+    );
+  }
+  const topUseCases = [...projects]
+    .filter((p) => p.lifecycleStatus !== LifecycleStatus.RETIRED)
+    .sort((a, b) => {
+      const aImpact =
+        a.costEfficiencyAfter || a.productivityAfter || a.processAfter ? 0 : 1;
+      const bImpact =
+        b.costEfficiencyAfter || b.productivityAfter || b.processAfter ? 0 : 1;
+      if (aImpact !== bImpact) return aImpact - bImpact;
+      const aLive = a.lifecycleStatus === LifecycleStatus.LIVE ? 0 : 1;
+      const bLive = b.lifecycleStatus === LifecycleStatus.LIVE ? 0 : 1;
+      if (aLive !== bLive) return aLive - bLive;
+      const pDiff =
+        (priorityScore[a.priority] ?? 9) - (priorityScore[b.priority] ?? 9);
+      if (pDiff !== 0) return pDiff;
+      return (
+        (robotsCountByProject.get(b.id) ?? 0) -
+        (robotsCountByProject.get(a.id) ?? 0)
+      );
     })
-    .filter((w) => w.totalCount > 0)
-    .sort((a, b) => b.activeCount - a.activeCount || b.totalCount - a.totalCount);
+    .slice(0, 6)
+    .map((p) => ({
+      id: p.id,
+      projectCode: p.projectCode,
+      projectName: p.projectName,
+      businessUnit: p.businessUnit ?? "OTHER",
+      lifecycleStatus: p.lifecycleStatus,
+      priority: p.priority,
+      leadPicName: p.leadPic?.fullName ?? "Unassigned",
+      robotCount: robotsCountByProject.get(p.id) ?? 0,
+      impactHighlight:
+        p.costEfficiencyAfter ??
+        p.productivityAfter ??
+        p.processAfter ??
+        p.qualityRiskAfter ??
+        null,
+    }));
 
   // Lifecycle breakdown chart
   const statusCounts = new Map<string, number>();
@@ -360,6 +487,15 @@ export async function getDashboardData(filters: GlobalFilters) {
     },
     workloadByPic,
     lifecycleBreakdown,
+    planRpaSummary: {
+      totalCount: projects.length,
+      liveCount: liveProjects.length,
+      inFlightCount,
+      onHoldCount,
+      retiredCount,
+      unitBreakdown,
+      topUseCases,
+    },
     liveCollisions,
     upcomingGoLive: upcomingGoLive.slice(0, 8),
     overdueTasks: overdueTasks.slice(0, 10),

@@ -15,7 +15,14 @@ import {
 } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { __setPrismaClientForTests, resolvePrismaClient } from "@/lib/prisma";
-import { getProjectDetailData, getProjectsData } from "@/server/services/queries";
+import { getDashboardData, getProjectDetailData, getProjectsData } from "@/server/services/queries";
+import { CORE_ASP_PICS } from "@/lib/tokens";
+import {
+  buildUsecaseReviewRows,
+  chunkUsecasePages,
+  generateUsecaseReviewWorkbook,
+} from "@/server/export/usecase-review";
+import * as XLSX from "xlsx";
 import { createPicAction } from "@/server/actions/pic-actions";
 import {
   createProjectAction,
@@ -482,6 +489,59 @@ describe("Phase 5 — 1 Project/1 PIC Auto-Sync & Unified FIFO 24h Robot Timelin
     expect(connAudits.length).toBeGreaterThanOrEqual(3);
     expect(connAudits.every((a) => a.changedById === LOCAL_ADMIN_ACTOR_ID)).toBe(
       true,
+    );
+  });
+
+  it("builds PLAN RPA 2027 dashboard summary for 4 main PICs and Usecase Review (max 4/page PDF + Excel export)", async () => {
+    const dash = await getDashboardData({});
+    expect(dash.planRpaSummary.totalCount).toBeGreaterThan(0);
+    expect(dash.planRpaSummary.unitBreakdown.length).toBeGreaterThan(0);
+    expect(dash.planRpaSummary.topUseCases.length).toBeGreaterThan(0);
+
+    const allowedCoreSet = new Set<string>(CORE_ASP_PICS);
+    expect(
+      dash.workloadByPic.every((w) => allowedCoreSet.has(w.fullName)),
+    ).toBe(true);
+
+    // Chunking rule: max 4 usecases per PDF page
+    const samplePages = chunkUsecasePages([1, 2, 3, 4, 5, 6, 7, 8, 9], 4);
+    expect(samplePages.map((p) => p.length)).toEqual([4, 4, 1]);
+
+    // Build review rows from filtered query and generate Excel workbook
+    const reviewRows = await buildUsecaseReviewRows(prisma, {
+      filters: { unit: "OPS" },
+    });
+    expect(reviewRows.length).toBeGreaterThanOrEqual(1);
+    const impactRow = reviewRows.find(
+      (r) => r.projectName === "Proyek Business Impact & Multi Interconnection",
+    );
+    expect(impactRow).toBeDefined();
+    expect(impactRow!.businessImpact.costEfficiencyAfter).toContain("85%");
+    expect(impactRow!.timelineLines.length).toBeGreaterThanOrEqual(1);
+
+    const xlsxBuf = generateUsecaseReviewWorkbook(reviewRows);
+    const wb = XLSX.read(xlsxBuf, { type: "buffer" });
+    expect(wb.SheetNames).toContain("Usecase Review");
+    const parsed = XLSX.utils.sheet_to_json<Record<string, unknown>>(
+      wb.Sheets["Usecase Review"],
+    );
+    expect(parsed.length).toBe(reviewRows.length);
+    expect(Object.keys(parsed[0])).toEqual(
+      expect.arrayContaining([
+        "Usecase / Project",
+        "Robot",
+        "Deskripsi Robot",
+        "Status",
+        "Cost Efficiency (Before)",
+        "Cost Efficiency (After)",
+        "Productivity (Before)",
+        "Productivity (After)",
+        "Process (Before)",
+        "Process (After)",
+        "Quality Risk (Before)",
+        "Quality Risk (After)",
+        "Timeline Robot",
+      ]),
     );
   });
 });

@@ -1,11 +1,12 @@
 "use client";
 
+import { useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Environment, LifecycleStatus } from "@prisma/client";
 import { FilterIcon, RotateCcwIcon, SearchIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ENV_LABELS, LIFECYCLE_META } from "@/lib/tokens";
+import { CORE_ASP_PICS, ENV_LABELS, LIFECYCLE_META } from "@/lib/tokens";
 import type { ShellPicOption } from "./top-navbar";
 
 export interface ShellProjectOption {
@@ -26,6 +27,19 @@ export function GlobalFilterBar({
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
+
+  const mainPics = useMemo(() => {
+    const coreOrder = new Map<string, number>(
+      CORE_ASP_PICS.map((name, idx) => [name.toLowerCase(), idx]),
+    );
+    return pics
+      .filter((p) => coreOrder.has(p.fullName.toLowerCase()))
+      .sort(
+        (a, b) =>
+          (coreOrder.get(a.fullName.toLowerCase()) ?? 99) -
+          (coreOrder.get(b.fullName.toLowerCase()) ?? 99),
+      );
+  }, [pics]);
 
   // Hide cross-filter bar on /sync and /settings where global entity filters don't apply
   if (pathname.startsWith("/sync") || pathname.startsWith("/settings")) {
@@ -105,10 +119,10 @@ export function GlobalFilterBar({
         aria-label="Filter by PIC"
         value={pic}
         onChange={(e) => updateParam("pic", e.target.value)}
-        className={`${selectCls} max-w-44`}
+        className={`${selectCls} max-w-48`}
       >
-        <option value="">All PICs ({pics.length})</option>
-        {pics.map((p) => (
+        <option value="">All Main PICs ({mainPics.length})</option>
+        {mainPics.map((p) => (
           <option key={p.id} value={p.id}>
             {p.fullName}
           </option>

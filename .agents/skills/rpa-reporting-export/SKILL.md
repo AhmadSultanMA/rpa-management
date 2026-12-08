@@ -22,3 +22,6 @@ description: Mengatur format penyusunan laporan periodik, ringkasan eksekutif, d
      * Jadwal *Go-Live* dalam 14 hari ke depan.
 3. **Infrastructure & License Compliance Report:**
    * Tabel inventaris `1 Server → 1 Bot` per *environment*, utilisasi waktu **24 jam (`usedMinutes / 1.440` menit)** beserta rentang **slot kosong (idle/free slots)** dari mesin timeline FIFO, daftar `Forced Collisions`, serta jadwal perpanjangan lisensi dalam 30/60/90 hari ke depan.
+4. **Usecase Review & Filtered Export (`/reports/print/usecase-review` & `/api/export/usecase-review`):**
+   * Tabel review terpadu dari checklist use case terpilih atau filter aktif (`Usecase / Project`, `Robot`, `Deskripsi Robot`, `Status`, `Business Impact` Before & After, dan `Timeline Robot` dari mesin FIFO 24 jam).
+   * Tata letak cetak PDF A4 *landscape* dibatasi **maksimal 4 use case per halaman** (`chunkUsecasePages(rows, 4)`), mengulang *header* tabel di tiap halaman, serta dilengkapi tombol **Export PDF** dan **Export Excel (.xlsx)**.
