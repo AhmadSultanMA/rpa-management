@@ -60,13 +60,13 @@ async function DashboardContent({
               {kpis.unregisteredProjects} Unregistered Projects
             </Link>
           )}
-          <Link
+          {/* <Link
             href="/reports/print/weekly-digest"
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-2.5 text-xs font-medium hover:bg-muted"
           >
             <PrinterIcon className="size-3.5" />
             Weekly Digest PDF
-          </Link>
+          </Link> */}
           <Link
             href="/api/export/workbook"
             prefetch={false}
@@ -79,7 +79,7 @@ async function DashboardContent({
       </div>
 
       {/* KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 hidden">
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between text-xs">
@@ -183,59 +183,7 @@ async function DashboardContent({
         </Card>
       </div>
 
-      {/* Workload Chart + Lifecycle Summary */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">
-              PIC Workload Distribution (4 Main PICs)
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Active, High/Critical priority, and Completed tasks for the 4 core RPA PICs
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <WorkloadChart data={data.workloadByPic} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">
-              Projects by Lifecycle Stage
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Distribution across SDLC &amp; operational stages
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2.5">
-            <LifecycleChart data={data.lifecycleBreakdown} />
-            {data.lifecycleBreakdown.map((row) => (
-              <div
-                key={row.status}
-                className="flex items-center justify-between gap-2 text-xs"
-              >
-                <LifecycleBadge status={row.status} />
-                <div className="flex items-center gap-2">
-                  <div className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-primary"
-                      style={{
-                        width: `${Math.min(100, Math.round((row.count / Math.max(kpis.totalProjects, 1)) * 100))}%`,
-                      }}
-                    />
-                  </div>
-                  <span className="w-7 text-right font-mono font-semibold tabular-nums">
-                    {row.count}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* PLAN RPA 2027 — Executive Summary: Portfolio Composition, Owner/Unit Breakdown & Top Use Cases */}
+      {/* Executive Summary: Portfolio Composition, Owner/Unit Breakdown & Top Use Cases */}
       <Card className="border-[#00A39D]/30 bg-linear-to-br from-[#00A39D]/[0.04] via-card to-[#F7941D]/[0.04]">
         <CardHeader className="border-b border-[#00A39D]/20 pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -244,7 +192,7 @@ async function DashboardContent({
                 Bank Syariah Indonesia • Strategic Portfolio
               </div>
               <CardTitle className="mt-0.5 text-base font-bold">
-                PLAN RPA 2027 — Executive Summary &amp; Unit Breakdown
+                Executive Summary &amp; Unit Breakdown
               </CardTitle>
               <CardDescription className="text-xs">
                 Komposisi portofolio, distribusi per Project Owner / Unit (CTG, DBO, FCG, dll.), serta Top Use Case prioritas
@@ -512,6 +460,59 @@ async function DashboardContent({
           </CardContent>
         </Card>
       </div>
+
+      {/* Workload Chart + Lifecycle Summary */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">
+              PIC Workload Distribution (4 Main PICs)
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Active, High/Critical priority, and Completed tasks for the 4 core RPA PICs
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <WorkloadChart data={data.workloadByPic} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">
+              Projects by Lifecycle Stage
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Distribution across SDLC &amp; operational stages
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            <LifecycleChart data={data.lifecycleBreakdown} />
+            {data.lifecycleBreakdown.map((row) => (
+              <div
+                key={row.status}
+                className="flex items-center justify-between gap-2 text-xs"
+              >
+                <LifecycleBadge status={row.status} />
+                <div className="flex items-center gap-2">
+                  <div className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-primary"
+                      style={{
+                        width: `${Math.min(100, Math.round((row.count / Math.max(kpis.totalProjects, 1)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  <span className="w-7 text-right font-mono font-semibold tabular-nums">
+                    {row.count}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+
     </div>
   );
 }

@@ -1544,7 +1544,17 @@ export function InfraWorkspace({
 
             <div className="grid grid-cols-3 gap-2 text-xs">
               <div>
-                <label className="mb-1 block font-medium">IP Address *</label>
+                <label className="mb-1 block font-bold">Display Name *</label>
+                <Input
+                  required
+                  value={srvDisplay}
+                  onChange={(e) => setSrvDisplay(e.target.value)}
+                  placeholder="Prod Unattended #9"
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">IP Address *</label>
                 <Input
                   required
                   value={srvIp}
@@ -1554,7 +1564,7 @@ export function InfraWorkspace({
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium">Hostname *</label>
+                <label className="mb-1 block font-bold">Hostname *</label>
                 <Input
                   required
                   value={srvHost}
@@ -1563,21 +1573,11 @@ export function InfraWorkspace({
                   className="h-8 font-mono text-xs"
                 />
               </div>
-              <div>
-                <label className="mb-1 block font-medium">Display Name *</label>
-                <Input
-                  required
-                  value={srvDisplay}
-                  onChange={(e) => setSrvDisplay(e.target.value)}
-                  placeholder="Prod Unattended #9"
-                  className="h-8 text-xs"
-                />
-              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2 text-xs">
               <div>
-                <label className="mb-1 block font-medium">Server Role</label>
+                <label className="mb-1 block font-bold">Server Role</label>
                 <select
                   value={srvRole}
                   onChange={(e) => setSrvRole(e.target.value as ServerRole)}
@@ -1591,7 +1591,7 @@ export function InfraWorkspace({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-medium">Environment</label>
+                <label className="mb-1 block font-bold">Environment</label>
                 <select
                   value={srvEnv}
                   onChange={(e) => setSrvEnv(e.target.value as Environment)}
@@ -1605,7 +1605,7 @@ export function InfraWorkspace({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-medium">Status</label>
+                <label className="mb-1 block font-bold">Status</label>
                 <select
                   value={srvStatus}
                   onChange={(e) => setSrvStatus(e.target.value as NodeStatus)}
@@ -1622,7 +1622,7 @@ export function InfraWorkspace({
 
             <div className="grid grid-cols-3 gap-2 text-xs">
               <div>
-                <label className="mb-1 block font-medium">CPU Cores</label>
+                <label className="mb-1 block font-bold">CPU Cores</label>
                 <Input
                   type="number"
                   min={1}
@@ -1633,7 +1633,7 @@ export function InfraWorkspace({
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium">RAM (GB)</label>
+                <label className="mb-1 block font-bold">RAM (GB)</label>
                 <Input
                   type="number"
                   min={1}
@@ -1644,7 +1644,7 @@ export function InfraWorkspace({
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium">Storage (GB)</label>
+                <label className="mb-1 block font-bold">Storage (GB)</label>
                 <Input
                   type="number"
                   step="0.1"
@@ -1658,7 +1658,7 @@ export function InfraWorkspace({
 
             <div className="grid grid-cols-3 gap-2 text-xs">
               <div>
-                <label className="mb-1 block font-medium">Site / DC</label>
+                <label className="mb-1 block font-bold">Site / DC</label>
                 <Input
                   value={srvSite}
                   onChange={(e) => setSrvSite(e.target.value)}
@@ -1667,7 +1667,7 @@ export function InfraWorkspace({
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium">OS Version</label>
+                <label className="mb-1 block font-bold">OS Version</label>
                 <Input
                   value={srvOs}
                   onChange={(e) => setSrvOs(e.target.value)}
@@ -1676,7 +1676,7 @@ export function InfraWorkspace({
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium">UiPath Version</label>
+                <label className="mb-1 block font-bold">UiPath Version</label>
                 <Input
                   value={srvUipath}
                   onChange={(e) => setSrvUipath(e.target.value)}
@@ -1688,7 +1688,7 @@ export function InfraWorkspace({
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <label className="mb-1 block font-medium">Infra / Assigned PIC</label>
+                <label className="mb-1 block font-bold">Infra / Assigned PIC</label>
                 <select
                   value={srvPicId}
                   onChange={(e) => setSrvPicId(e.target.value)}
@@ -1703,7 +1703,7 @@ export function InfraWorkspace({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-medium">Disk Partition Detail</label>
+                <label className="mb-1 block font-bold">Disk Partition Detail</label>
                 <Input
                   value={srvDiskRaw}
                   onChange={(e) => setSrvDiskRaw(e.target.value)}
@@ -1714,7 +1714,7 @@ export function InfraWorkspace({
             </div>
 
             <div className="space-y-1 text-xs">
-              <label className="font-medium">Installed Support Apps</label>
+              <label className="font-bold">Installed Support Apps</label>
               <Input
                 value={srvSupportApps}
                 onChange={(e) => setSrvSupportApps(e.target.value)}
@@ -1724,7 +1724,7 @@ export function InfraWorkspace({
             </div>
 
             <div className="space-y-1 text-xs">
-              <label className="font-medium">Notes</label>
+              <label className="font-bold">Notes</label>
               <Textarea
                 rows={2}
                 value={srvNotes}
@@ -1861,7 +1861,7 @@ export function InfraWorkspace({
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <label className="mb-1 block font-medium">License Code *</label>
+                <label className="mb-1 block font-bold">License Code *</label>
                 <Input
                   required
                   value={licCode}
@@ -1871,7 +1871,7 @@ export function InfraWorkspace({
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium">Vendor *</label>
+                <label className="mb-1 block font-bold">Vendor *</label>
                 <Input
                   required
                   value={licVendor}
@@ -1884,7 +1884,7 @@ export function InfraWorkspace({
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <label className="mb-1 block font-medium">License Type</label>
+                <label className="mb-1 block font-bold">License Type</label>
                 <select
                   value={licType}
                   onChange={(e) => setLicType(e.target.value as LicenseType)}
@@ -1898,7 +1898,7 @@ export function InfraWorkspace({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-medium">Bound Server Node</label>
+                <label className="mb-1 block font-bold">Bound Server Node</label>
                 <select
                   value={licServerId}
                   onChange={(e) => setLicServerId(e.target.value)}
@@ -1916,7 +1916,7 @@ export function InfraWorkspace({
 
             <div className="grid grid-cols-3 gap-2 text-xs">
               <div>
-                <label className="mb-1 block font-medium">Account / Email</label>
+                <label className="mb-1 block font-bold">Account / Email</label>
                 <Input
                   value={licAccount}
                   onChange={(e) => setLicAccount(e.target.value)}
@@ -1925,7 +1925,7 @@ export function InfraWorkspace({
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium">Start Date</label>
+                <label className="mb-1 block font-bold">Start Date</label>
                 <Input
                   type="date"
                   value={licStart}
@@ -1934,7 +1934,7 @@ export function InfraWorkspace({
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium">Expiry Date</label>
+                <label className="mb-1 block font-bold">Expiry Date</label>
                 <Input
                   type="date"
                   value={licExpiry}
@@ -2064,7 +2064,7 @@ export function InfraWorkspace({
 
             <div className="grid grid-cols-3 gap-2 text-xs">
               <div className="col-span-2">
-                <label className="mb-1 block font-medium">Host / IP *</label>
+                <label className="mb-1 block font-bold">Host / IP *</label>
                 <Input
                   required
                   value={sftpHost}
@@ -2074,7 +2074,7 @@ export function InfraWorkspace({
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium">Port</label>
+                <label className="mb-1 block font-bold">Port</label>
                 <Input
                   type="number"
                   min={1}
@@ -2196,7 +2196,7 @@ export function InfraWorkspace({
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <label className="mb-1 block font-medium">Master Project *</label>
+                <label className="mb-1 block font-bold">Master Project *</label>
                 <select
                   value={botProjectId}
                   onChange={(e) => setBotProjectId(e.target.value)}
@@ -2210,7 +2210,7 @@ export function InfraWorkspace({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-medium">
+                <label className="mb-1 block font-bold">
                   Target Active Server ({eligibleBotServers.length}) *
                 </label>
                 <select
@@ -2229,7 +2229,7 @@ export function InfraWorkspace({
 
             <div className="grid grid-cols-3 gap-2 text-xs">
               <div>
-                <label className="mb-1 block font-medium">Assigned License</label>
+                <label className="mb-1 block font-bold">Assigned License</label>
                 <select
                   value={botLicenseId}
                   onChange={(e) => setBotLicenseId(e.target.value)}
@@ -2244,7 +2244,7 @@ export function InfraWorkspace({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-medium">Frequency</label>
+                <label className="mb-1 block font-bold">Frequency</label>
                 <select
                   value={botFreq}
                   onChange={(e) => setBotFreq(e.target.value as ScheduleFreq)}
@@ -2259,7 +2259,7 @@ export function InfraWorkspace({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-medium">
+                <label className="mb-1 block font-bold">
                   Duration (min) *
                 </label>
                 <Input
@@ -2300,11 +2300,10 @@ export function InfraWorkspace({
                             : [...prev, day],
                         )
                       }
-                      className={`rounded-md border px-2 py-1 font-mono text-[11px] font-medium transition ${
-                        active
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "bg-background text-muted-foreground hover:bg-muted"
-                      }`}
+                      className={`rounded-md border px-2 py-1 font-mono text-[11px] font-medium transition ${active
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "bg-background text-muted-foreground hover:bg-muted"
+                        }`}
                     >
                       {day}
                     </button>
@@ -2330,7 +2329,7 @@ export function InfraWorkspace({
             {botFreq === "INTERVAL" && (
               <div className="grid grid-cols-3 gap-2 text-xs">
                 <div>
-                  <label className="mb-1 block font-medium">
+                  <label className="mb-1 block font-bold">
                     Every N Minutes
                   </label>
                   <Input
@@ -2344,7 +2343,7 @@ export function InfraWorkspace({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-medium">Window Start</label>
+                  <label className="mb-1 block font-bold">Window Start</label>
                   <Input
                     type="time"
                     value={botWindowStart}
@@ -2353,7 +2352,7 @@ export function InfraWorkspace({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-medium">Window End</label>
+                  <label className="mb-1 block font-bold">Window End</label>
                   <Input
                     type="time"
                     value={botWindowEnd}
@@ -2419,7 +2418,7 @@ export function InfraWorkspace({
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <label className="mb-1 block font-medium">
+                <label className="mb-1 block font-bold">
                   Operational Status
                 </label>
                 <select
@@ -2435,7 +2434,7 @@ export function InfraWorkspace({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-medium">
+                <label className="mb-1 block font-bold">
                   Schedule Label (Optional)
                 </label>
                 <Input

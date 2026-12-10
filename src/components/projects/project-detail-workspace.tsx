@@ -1020,7 +1020,7 @@ export function ProjectDetailWorkspace({
               <CardHeader className="pb-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <CardTitle className="text-sm font-semibold">
+                    <CardTitle className="text-xl font-bold text-[#00A39D]">
                       Project Overview &amp; Editable Metadata
                     </CardTitle>
                     <CardDescription className="text-xs">
@@ -1028,16 +1028,14 @@ export function ProjectDetailWorkspace({
                       <strong>{project.overallProgress}%</strong>) are managed automatically by the reconciler.
                     </CardDescription>
                   </div>
-                  <Button type="submit" size="sm" disabled={isPending}>
-                    <SaveIcon className="size-3.5" />
-                    Save Overview
-                  </Button>
                 </div>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
-                <div className="grid gap-2 sm:grid-cols-4">
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block font-medium">Project Name *</label>
+                <div className="gap-2 grid grid-cols-2">
+                  <div className="col-span-2 text-lg font-bold">Project Initiation</div>
+
+                  <div>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Project Name *</label>
                     <Input
                       required
                       value={ovName}
@@ -1046,7 +1044,7 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">Business Unit</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Business Unit</label>
                     <Input
                       value={ovUnit}
                       onChange={(e) => setOvUnit(e.target.value)}
@@ -1054,18 +1052,15 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">Product Owner Unit</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Product Owner Unit</label>
                     <Input
                       value={ovPoUnit}
                       onChange={(e) => setOvPoUnit(e.target.value)}
                       className="h-8 text-xs"
                     />
                   </div>
-                </div>
-
-                <div className="grid gap-2 sm:grid-cols-3">
                   <div>
-                    <label className="mb-1 block font-medium">Lifecycle Status</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Lifecycle Status</label>
                     <select
                       value={ovStatus}
                       onChange={(e) => setOvStatus(e.target.value as LifecycleStatus)}
@@ -1078,8 +1073,12 @@ export function ProjectDetailWorkspace({
                       ))}
                     </select>
                   </div>
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-2">
+
                   <div>
-                    <label className="mb-1 block font-medium">Priority</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Priority</label>
                     <select
                       value={ovPriority}
                       onChange={(e) => setOvPriority(e.target.value as Priority)}
@@ -1092,8 +1091,11 @@ export function ProjectDetailWorkspace({
                       ))}
                     </select>
                   </div>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="col-span-2 text-lg mt-4 font-bold">PIC</div>
                   <div>
-                    <label className="mb-1 block font-medium">
+                    <label className="mb-1 block font-bold text-[#00A39D]">
                       Project PIC (Single Owner)
                     </label>
                     <select
@@ -1109,11 +1111,8 @@ export function ProjectDetailWorkspace({
                       ))}
                     </select>
                   </div>
-                </div>
-
-                <div className="grid gap-2 sm:grid-cols-5">
                   <div>
-                    <label className="mb-1 block font-medium">PIC IDG</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">PIC IDG</label>
                     <Input
                       value={ovPicIdg}
                       onChange={(e) => setOvPicIdg(e.target.value)}
@@ -1121,7 +1120,7 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">PIC PMO</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">PIC PMO</label>
                     <Input
                       value={ovPicPmo}
                       onChange={(e) => setOvPicPmo(e.target.value)}
@@ -1129,7 +1128,7 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">PIC PM</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">PIC PM</label>
                     <Input
                       value={ovPicPm}
                       onChange={(e) => setOvPicPm(e.target.value)}
@@ -1137,7 +1136,7 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">PIC User Name</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">PIC User Name</label>
                     <Input
                       value={ovPicUserName}
                       onChange={(e) => setOvPicUserName(e.target.value)}
@@ -1146,7 +1145,7 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">PIC User Contact</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">PIC User Contact</label>
                     <Input
                       value={ovPicUserContact}
                       onChange={(e) => setOvPicUserContact(e.target.value)}
@@ -1155,9 +1154,10 @@ export function ProjectDetailWorkspace({
                   </div>
                 </div>
 
-                <div className="grid gap-2 sm:grid-cols-5">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="col-span-2 text-lg mt-4 font-bold">Project Requirement</div>
                   <div>
-                    <label className="mb-1 block font-medium">CR Name</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">CR Name</label>
                     <Input
                       value={ovCrName}
                       onChange={(e) => setOvCrName(e.target.value)}
@@ -1165,7 +1165,7 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">CR Date</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">CR Date</label>
                     <Input
                       type="date"
                       value={ovCrDate}
@@ -1174,7 +1174,7 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">Project Ref Code</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Project Ref Code</label>
                     <Input
                       value={ovRefCode}
                       onChange={(e) => setOvRefCode(e.target.value)}
@@ -1182,7 +1182,7 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">Project Ref Raw</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Project Ref Raw</label>
                     <Input
                       value={ovRefRaw}
                       onChange={(e) => setOvRefRaw(e.target.value)}
@@ -1190,18 +1190,27 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">Package Version</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Package Version</label>
                     <Input
                       value={ovPkgVersion}
                       onChange={(e) => setOvPkgVersion(e.target.value)}
                       className="h-8 font-mono text-xs"
                     />
                   </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Required Software</label>
+                    <Input
+                      value={ovSoftware}
+                      onChange={(e) => setOvSoftware(e.target.value)}
+                      className="h-8 text-xs"
+                    />
+                  </div>
                 </div>
 
-                <div className="grid gap-2 sm:grid-cols-4">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="col-span-2 text-lg mt-4 font-bold">Due Date & Project Description</div>
                   <div>
-                    <label className="mb-1 block font-medium">Start Date</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Start Date</label>
                     <Input
                       type="date"
                       value={ovStartDate}
@@ -1210,7 +1219,7 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">End Date</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">End Date</label>
                     <Input
                       type="date"
                       value={ovEndDate}
@@ -1219,7 +1228,7 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">Target Go-Live</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Target Go-Live</label>
                     <Input
                       type="date"
                       value={ovTargetGoLive}
@@ -1228,7 +1237,7 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">Actual Go-Live</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Actual Go-Live</label>
                     <Input
                       type="date"
                       value={ovGoLiveDate}
@@ -1238,18 +1247,9 @@ export function ProjectDetailWorkspace({
                   </div>
                 </div>
 
-                <div>
-                  <label className="mb-1 block font-medium">Required Software</label>
-                  <Input
-                    value={ovSoftware}
-                    onChange={(e) => setOvSoftware(e.target.value)}
-                    className="h-8 text-xs"
-                  />
-                </div>
-
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block font-medium">Description / Scope</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Description / Scope</label>
                     <Textarea
                       rows={3}
                       value={ovDesc}
@@ -1258,7 +1258,7 @@ export function ProjectDetailWorkspace({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">Progress Note</label>
+                    <label className="mb-1 block font-bold text-[#00A39D]">Progress Note</label>
                     <Textarea
                       rows={3}
                       value={ovProgressNote}
@@ -1269,12 +1269,12 @@ export function ProjectDetailWorkspace({
                 </div>
 
                 {/* Business Impact (Before & After) */}
-                <div className="space-y-2.5 rounded-lg border bg-muted/15 p-3">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold">
+                <div className="mt-8">
+                  <div className="flex items-center gap-1.5 text-lg font-bold">
                     <TrendingUpIcon className="size-3.5 text-[#00A39D]" />
                     Business Impact (Before &amp; After)
                   </div>
-                  <div className="space-y-2.5">
+                  <div className="space-y-2.5 font-semibold ">
                     {(
                       [
                         {
@@ -1309,14 +1309,14 @@ export function ProjectDetailWorkspace({
                     ).map((impact) => (
                       <div
                         key={impact.label}
-                        className="rounded-md border bg-background p-2.5 space-y-1.5"
+                        className="rounded-md border bg-background p-2.5 space-y-1.5 "
                       >
-                        <div className="text-xs font-semibold text-foreground">
+                        <div className="text-md font-semibold text-foreground">
                           {impact.label}
                         </div>
                         <div className="grid gap-2 sm:grid-cols-2">
                           <div>
-                            <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                            <label className="mb-1 block text-md text-[#00A39D]">
                               Before
                             </label>
                             <Textarea
@@ -1328,7 +1328,7 @@ export function ProjectDetailWorkspace({
                             />
                           </div>
                           <div>
-                            <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                            <label className="mb-1 block text-md text-[#00A39D]">
                               After
                             </label>
                             <Textarea
@@ -1725,6 +1725,13 @@ export function ProjectDetailWorkspace({
               </CardContent>
             </Card>
           </div>
+          <div className="w-full py-4">
+            <Button className="px-10 py-5 cursor-pointer w-fit flex items-center ml-auto " type="submit" size={"sm"} disabled={isPending}>
+              <SaveIcon className="size-3.5" />
+              Save Overview
+            </Button>
+          </div>
+
         </TabsContent>
       </Tabs>
 
