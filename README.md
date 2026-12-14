@@ -23,7 +23,7 @@ Aplikasi web terpusat (*Single Source of Truth*) untuk memantau **Portofolio Use
 | **Autentikasi & Keamanan** | Signed HTTP-only JWT Cookie (`jose`) + `bcryptjs` + Next.js 16.5 `proxy.ts` + RBAC (`ADMIN`, `OFFICER`, `REVIEWER`) |
 | **UI, Tabel & Interaksi** | Tailwind CSS v4 (`Plus Jakarta Sans` + `JetBrains Mono`) + shadcn/ui (`@base-ui/react`) + Lucide Icons + TanStack Table v9 + `@dnd-kit/core` + `next-themes` |
 | **Visualisasi Data** | Recharts 3 + Custom CSS-Grid Gantt (3-Level Zoom) + 24-Hour FIFO Server Matrix + 1-Minute Hourly Drill-Down |
-| **Database & ORM** | PostgreSQL (15/16/17) + Prisma ORM 6.19 (`debian-openssl-3.0.x` & `rhel-openssl-3.0.x` ready) |
+| **Database & ORM** | PostgreSQL (15–19) + Prisma ORM 6.19 (`debian-openssl-3.0.x` & `rhel-openssl-3.0.x` ready) |
 | **Excel Ingestion & Export** | SheetJS (`xlsx` 0.20.3) + Print-Ready Landscape/A4 PDF Views |
 | **Validasi & Pengujian** | Zod 4 + Vitest 5 (skema PostgreSQL terisolasi per suite) |
 
@@ -117,7 +117,7 @@ rpa_management/
 
 ### 3.1 Prasyarat
 - **Node.js** `>= 20.x` (direkomendasikan **22 LTS**) dan **npm** `>= 10.x`
-- **PostgreSQL** `>= 15` (database kosong, mis. `rpamanagement`)
+- **PostgreSQL** `>= 15` (termasuk **PostgreSQL 19**, database kosong mis. `rpamanagement`)
 - File workbook sumber diletakkan di `excel/rpa-management.xlsx` *(folder `excel/*.xlsx` otomatis diabaikan oleh `.gitignore` demi keamanan kredensial)*.
 
 ### 3.2 Instalasi & Konfigurasi Awal
