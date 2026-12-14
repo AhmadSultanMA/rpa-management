@@ -1,6 +1,6 @@
 # RPA Management Platform
 
-Aplikasi web terpusat (*Single Source of Truth*) untuk memantau **Portofolio Proyek RPA, Beban Kerja & Jadwal PIC, Penjadwalan Operasional Bot (24-Jam), serta Tata Kelola Infrastruktur & Lisensi**, sekaligus mendukung **sinkronisasi dua arah (*round-trip* `.xlsx`)** dengan workbook Excel manajemen proyek.
+Aplikasi web terpusat (*Single Source of Truth*) untuk memantau **Portofolio Usecase/Proyek RPA, Beban Kerja & Jadwal PIC, Penjadwalan Operasional Bot (24-Jam), Laporan Utilisasi Armada, serta Tata Kelola Infrastruktur & Lisensi**, dilengkapi **Autentikasi & RBAC 3 Role** dan **sinkronisasi dua arah (*round-trip* `.xlsx`)** dengan workbook Excel manajemen proyek.
 
 ---
 
@@ -8,9 +8,10 @@ Aplikasi web terpusat (*Single Source of Truth*) untuk memantau **Portofolio Pro
 1. [Stack Teknologi](#1-stack-teknologi)
 2. [Arsitektur, Peta Kode & Peran Skill](#2-arsitektur-peta-kode--peran-skill)
 3. [Cara Menjalankan Project (Step-by-Step)](#3-cara-menjalankan-project-step-by-step)
-4. [Panduan Modul & Fitur Utama](#4-panduan-modul--fitur-utama)
-5. [Panduan Monitoring & Troubleshooting](#5-panduan-monitoring--troubleshooting)
-6. [Panduan Migrasi SQLite ke PostgreSQL (Production)](#6-panduan-migrasi-sqlite-ke-postgresql-production)
+4. [Autentikasi & Hak Akses (RBAC 3 Role)](#4-autentikasi--hak-akses-rbac-3-role)
+5. [Panduan Modul & Fitur Utama](#5-panduan-modul--fitur-utama)
+6. [Build Standalone & Deployment Linux](#6-build-standalone--deployment-linux)
+7. [Panduan Monitoring & Troubleshooting](#7-panduan-monitoring--troubleshooting)
 
 ---
 
@@ -18,12 +19,13 @@ Aplikasi web terpusat (*Single Source of Truth*) untuk memantau **Portofolio Pro
 
 | Lapisan | Teknologi |
 |---|---|
-| **Framework & Bahasa** | Next.js 16.5 (App Router, Turbopack, Cache Components) + TypeScript 5 |
-| **UI, Tabel & Interaksi** | Tailwind CSS v4 + shadcn/ui (`@base-ui/react`) + Lucide Icons + TanStack Table v9 + `@dnd-kit/core` + `next-themes` |
-| **Visualisasi Data** | Recharts 3 + Custom CSS-Grid Gantt (3-Level Zoom) + 24-Hour Server Matrix |
-| **Database & ORM** | Prisma ORM 6.19 + SQLite (siap migrasi ke PostgreSQL) |
-| **Excel Ingestion & Export** | SheetJS (`xlsx` 0.20.3) |
-| **Validasi & Pengujian** | Zod 4 + Vitest 5 |
+| **Framework & Bahasa** | Next.js 16.5 (App Router, Turbopack, Cache Components, `output: "standalone"`) + TypeScript 5 |
+| **Autentikasi & Keamanan** | Signed HTTP-only JWT Cookie (`jose`) + `bcryptjs` + Next.js 16.5 `proxy.ts` + RBAC (`ADMIN`, `OFFICER`, `REVIEWER`) |
+| **UI, Tabel & Interaksi** | Tailwind CSS v4 (`Plus Jakarta Sans` + `JetBrains Mono`) + shadcn/ui (`@base-ui/react`) + Lucide Icons + TanStack Table v9 + `@dnd-kit/core` + `next-themes` |
+| **Visualisasi Data** | Recharts 3 + Custom CSS-Grid Gantt (3-Level Zoom) + 24-Hour FIFO Server Matrix + 1-Minute Hourly Drill-Down |
+| **Database & ORM** | PostgreSQL (15/16/17) + Prisma ORM 6.19 (`debian-openssl-3.0.x` & `rhel-openssl-3.0.x` ready) |
+| **Excel Ingestion & Export** | SheetJS (`xlsx` 0.20.3) + Print-Ready Landscape/A4 PDF Views |
+| **Validasi & Pengujian** | Zod 4 + Vitest 5 (skema PostgreSQL terisolasi per suite) |
 
 ---
 
@@ -39,42 +41,41 @@ rpa_management/
 │   └── project-aliases.json        # Kamus resolusi variasi judul proyek lintas sheet
 ├── excel/                          # Lokasi workbook sumber lokal (di-ignore oleh Git!)
 ├── prisma/
-│   ├── schema.prisma               # Skema relasional (13 model + enum ketat)
-│   ├── migrations/                 # Riwayat migrasi SQL
-│   └── seed.ts                     # Skrip seeding idempoten dari excel/rpa-management.xlsx
+│   ├── schema.prisma               # Skema relasional PostgreSQL (User, Pic, Project, ProjectReference, ProjectInterconnection, Robot, ServerNode, License, dll.)
+│   └── seed.ts                     # Skrip seeding idempoten Excel + 5 akun pengguna default
 ├── scripts/
-│   └── import-excel.ts             # CLI importer (mendukung --dry-run)
+│   ├── import-excel.ts             # CLI importer (mendukung --dry-run)
+│   └── prepare-release.mjs         # Pengemas bundle standalone (.next/static, public, Prisma Linux engine)
 ├── src/
+│   ├── proxy.ts                    # Proteksi sesi JWT & Route Guard per role (Next.js 16.5)
 │   ├── app/
-│   │   ├── (app)/                  # Layout utama (Sidebar, Local Admin Header, Cross-Filter)
-│   │   │   ├── page.tsx            # /               — Executive Dashboard
-│   │   │   ├── projects/page.tsx   # /projects       — Daftar Proyek Ringkas (Nama & Status)
-│   │   │   ├── projects/[id]/      # /projects/[id]  — Detail Proyek (PIC Workspace, PIC Timeline, Overview & Multi-Reference)
-│   │   │   ├── infrastructure/     # /infrastructure — Server Nodes, Register/Edit Bot 24h FIFO, Licenses & SFTP
-│   │   │   ├── sync/page.tsx       # /sync           — Excel Import/Export, Conflicts, Audit
+│   │   ├── login/page.tsx          # Halaman login korporat BSI
+│   │   ├── (app)/                  # Layout utama terproteksi (Sidebar RBAC, User Badge + Logout, Global Filter)
+│   │   │   ├── page.tsx            # /               — Executive Dashboard (PLAN RPA 2027 & 4 PIC Utama)
+│   │   │   ├── projects/page.tsx   # /projects       — Manage Usecase (checklist preview & export Excel)
+│   │   │   ├── projects/[id]/      # /projects/[id]  — Detail Usecase (PIC Workspace, PIC Timeline, Overview + Business Impact + Multi-Interconnection + Multi-Reference)
+│   │   │   ├── infrastructure/     # /infrastructure — Manage Robots (Server Nodes, 1 Server → 1 Bot → Many Jobs 24h FIFO + Drill-Down 1 Menit, Licenses & SFTP)
+│   │   │   ├── reports/page.tsx    # /reports        — Reports (Utilisasi RPA & Robot Automation Schedule + Export PDF/Excel)
+│   │   │   ├── sync/page.tsx       # /sync           — Excel Import/Export, Conflicts, SyncAuditLog
 │   │   │   └── settings/page.tsx   # /settings       — PIC Directory, Phase Weights, RAM Tiers, Aliases
-│   │   ├── api/export/[report]/    # GET /api/export/{workbook|weekly-digest|compliance}
-│   │   └── reports/print/[report]/ # Halaman laporan A4 siap cetak / Save as PDF
-│   ├── components/                 # Komponen UI per modul (projects, tasks, timeline, robots, dsb.)
+│   │   ├── api/export/[report]/    # GET /api/export/{workbook|weekly-digest|compliance|usecase-review|fleet-utilization|fleet-schedule}
+│   │   └── reports/print/[report]/ # Halaman cetak PDF (Usecase Review maks. 4 usecase/hal, Fleet Reports Landscape, Weekly Digest, Compliance)
+│   ├── components/                 # Komponen UI per modul (auth, dashboard, projects, infrastructure, reports, robots, settings, sync, layout)
 │   ├── lib/
+│   │   ├── auth.ts                 # Helper sesi JWT, bcrypt, & cookie rpa_session
+│   │   ├── rbac.ts                 # Aturan sidebar, rute & predikat UI isomorfik
+│   │   ├── rbac-server.ts          # Guard Server Actions & halaman server (enforceRouteAccess, authorizeAdmin, authorizeRobotMutation, authorizeProjectEdit)
 │   │   ├── prisma.ts               # Singleton PrismaClient
-│   │   ├── tokens.ts               # Token warna semantik lintas modul
+│   │   ├── tokens.ts               # Palet BSI & token warna semantik lintas modul
 │   │   ├── filters.ts              # Parser & serializer Global Cross-Filtering URL
 │   │   └── format.ts               # Formatter tanggal ISO & jam WIB
 │   └── server/
-│       ├── domain/                 # Fungsi bisnis MURNI (tanpa ketergantungan Prisma, mudah diuji)
-│       │   ├── capacity-guard/     # Deteksi bentrok +5m, lisensi H-30/H-7, tier RAM, isolasi env
-│       │   └── sync-reconciler/    # Roll-up task→fase→proyek, normalisasi bobot, beban harian PIC
-│       ├── excel/                  # Pipeline pembacaan, normalisasi, parser 6 sheet & importer
-│       │   ├── normalize/          # Pembersih teks U+200B, tanggal campuran, durasi, jadwal
-│       │   ├── parsers/            # ip-rpa, sftp-list, manage-rpa, todo-list, ongoing-timeline, manage-robot
-│       │   ├── resolve/            # PicResolver & ProjectResolver (exact → alias → INP-code → fuzzy)
-│       │   ├── importer.ts         # Importer transaksional sumber Excel
-│       │   └── roundtrip-importer.ts # Importer snapshot berbasis System_Record_ID
-│       ├── export/                 # Generator .xlsx 6 sheet, Weekly Digest & Compliance Report
-│       ├── services/               # Query terpusat, audit diff logger & reconciler runner
-│       └── actions/                # Server Actions tervalidasi Zod untuk seluruh mutasi UI
-└── tests/                          # Suite pengujian otomatis Vitest (unit + integrasi SQLite)
+│       ├── domain/                 # Fungsi bisnis MURNI (capacity-guard FIFO 24h, sync-reconciler rollup & workload)
+│       ├── excel/                  # Pipeline pembacaan, normalisasi, parser 6 sheet, legacy interconnection parser & importer
+│       ├── export/                 # Generator .xlsx (6-sheet snapshot, usecase review, fleet utilization & schedule)
+│       ├── services/               # Query terpusat, audit logger (atribusi user login) & reconciler runner
+│       └── actions/                # Server Actions tervalidasi Zod + terproteksi RBAC untuk seluruh mutasi UI
+└── tests/                          # Suite pengujian otomatis Vitest (skema PostgreSQL terisolasi)
 ```
 
 ### 2.2 Alur Data & Sinkronisasi Dua Arah
@@ -83,36 +84,40 @@ rpa_management/
 [Excel Source / Round-Trip .xlsx]
         │  (SheetJS + Unmerge + Alias Resolver + Conflict Guard)
         ▼
-┌───────────────────────────────────────────────────────────────────┐
-│ SQLite / PostgreSQL (Prisma ORM)                                  │
-│  Pic ──< ToDoTask >── Project ──< ProjectTimeline (5 SDLC Phases) │
-│                         │                                         │
-│                         └──< Robot ──> ServerNode ──< License     │
-│  ImportBatch ──< SyncAuditLog / ConflictReview                    │
-└───────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│ PostgreSQL (Prisma ORM)                                              │
+│  User (ADMIN/OFFICER/REVIEWER) ──?── Pic                             │
+│  Pic ──< ToDoTask >── Project ──< ProjectTimeline (5 SDLC Phases)    │
+│                         ├──< ProjectReference (Folder + Link)        │
+│                         ├──< ProjectInterconnection (Nama + IP)      │
+│                         └──< Robot ──< RobotRunSlot ──> ServerNode   │
+│                                                           └──< License│
+│  ImportBatch ──< SyncAuditLog (atribusi user login) / ConflictReview │
+└──────────────────────────────────────────────────────────────────────┘
         │                                       ▲
-        │ (Server Components + Streaming)       │ (Zod Server Actions + Audit + Reconciler)
+        │ (Server Components + Streaming)       │ (Zod + RBAC Guards + Audit + Reconciler)
         ▼                                       │
-[UI: Grid / Kanban / 3-Zoom Gantt (@dnd-kit) / 24h Matrix / Print PDF / .xlsx Export]
+[UI: Executive Dashboard / Manage Usecase / Manage Robots 24h Matrix / Reports / Print PDF / .xlsx]
 ```
 
 ### 2.3 Pemetaan Peran 6 Skill Lokal (`.agents/skills/`)
 
 | Skill | Implementasi di Codebase |
 |---|---|
-| `rpa-excel-extract` | `src/server/excel/parsers/*` — ekstraksi 5 sheet inti + `SFTP List` (tanpa kredensial), *fallback* bar `Ongoing Timeline` → `ToDoTask`. |
-| `excel-to-relational-db` | `prisma/schema.prisma` & `src/server/excel/importer.ts` — urutan integritas referensial (`pics → servers → licenses → projects → timelines → tasks → robots`) & `SyncAuditLog`. |
-| `rpa-data-sync-reconciler` | `src/server/domain/sync-reconciler/*` & `reconciler-service.ts` — *roll-up* dua arah `ToDoTask ↔ Ongoing Timeline`, normalisasi bobot fase saat `TMP` tidak berlaku, `scheduleWarning`, dan proteksi `manualWebOverride` → `ConflictReview`. |
-| `rpa-bot-capacity-guard` | `src/server/domain/capacity-guard/` (`robot-timeline.ts`, `capacity.ts`, `license.ts`) & `day-matrix.tsx` — mesin tunggal timeline FIFO 24 jam (`1 Server → 1 Bot → Banyak Jobs`), urutan `start → prioritas proyek`, status `PLANNED` abu-abu, `FORCED_COLLISION` merah, peta slot kosong 1.440 menit, dan isolasi *environment* `LIVE → PRODUCTION`. |
-| `rpa-web-ui-ux` | `src/lib/tokens.ts` & `src/components/*` — warna semantik konsisten, *Global Cross-Filtering Bar*, *Slide-Over Drawer* 4 tab, *Spreadsheet Grid* navigasi keyboard, dan Dark/Light mode. |
-| `rpa-reporting-export` | `src/server/export/*`, `/api/export/[report]`, `/reports/print/[report]` — ekspor `.xlsx` 6 sheet + kolom tersembunyi `System_Record_ID`, *Weekly Digest*, dan *Compliance Report*. |
+| `rpa-excel-extract` | `src/server/excel/parsers/*` — ekstraksi 5 sheet inti + `SFTP List` (tanpa kredensial), *fallback* bar `Ongoing Timeline` → `ToDoTask`, serta parser `interconnection` legacy (`parseLegacyInterconnections`). |
+| `excel-to-relational-db` | `prisma/schema.prisma` & `src/server/excel/importer.ts` — skema PostgreSQL relasional, urutan integritas referensial, dan `SyncAuditLog`. |
+| `rpa-data-sync-reconciler` | `src/server/domain/sync-reconciler/*` & `reconciler-service.ts` — aturan `1 Project — 1 PIC — Banyak Task`, sinkronisasi otomatis `Task → PIC Timeline`, *roll-up* bobot fase, `scheduleWarning`, dan proteksi `manualWebOverride` → `ConflictReview`. |
+| `rpa-bot-capacity-guard` | `src/server/domain/capacity-guard/` (`robot-timeline.ts`, `capacity.ts`, `license.ts`) & `day-matrix.tsx` — mesin tunggal timeline FIFO 24 jam (`1 Server → 1 Bot → Banyak Jobs`), urutan `start → prioritas proyek`, `PLANNED` abu-abu, `FORCED_COLLISION` merah, peta slot kosong 1.440 menit, dan drill-down 1 menit per jam. |
+| `rpa-web-ui-ux` | `src/lib/tokens.ts` & `src/components/*` — palet BSI, tipografi `Plus Jakarta Sans` & `JetBrains Mono`, *Global Cross-Filtering Bar*, kartu server collapsible, dan Dark/Light mode. |
+| `rpa-reporting-export` | `src/server/export/*`, `/api/export/[report]`, `/reports/print/[report]` — Usecase Review (maks. 4 usecase/halaman PDF & Excel terfilter), Fleet Utilization & Automation Schedule, Weekly Digest, dan 6-sheet round-trip `.xlsx`. |
 
 ---
 
 ## 3. Cara Menjalankan Project (Step-by-Step)
 
 ### 3.1 Prasyarat
-- **Node.js** `>= 22.x` dan **npm** `>= 10.x`
+- **Node.js** `>= 20.x` (direkomendasikan **22 LTS**) dan **npm** `>= 10.x`
+- **PostgreSQL** `>= 15` (database kosong, mis. `rpamanagement`)
 - File workbook sumber diletakkan di `excel/rpa-management.xlsx` *(folder `excel/*.xlsx` otomatis diabaikan oleh `.gitignore` demi keamanan kredensial)*.
 
 ### 3.2 Instalasi & Konfigurasi Awal
@@ -125,25 +130,27 @@ npm install
 Copy-Item .env.example .env
 ```
 
-Pastikan isi `.env` untuk mode lokal SQLite adalah:
+Sesuaikan `.env` dengan koneksi PostgreSQL lokal Anda dan secret JWT:
 ```env
-DATABASE_URL="file:./dev.db"
+DATABASE_URL="postgresql://postgres:password_anda@localhost:5432/rpamanagement?schema=public"
+AUTH_SECRET="ganti-dengan-string-acak-minimal-32-karakter"
 ```
 
-### 3.3 Migrasi Database & Seeding Data Excel
+### 3.3 Sinkronisasi Skema PostgreSQL & Seeding Data
 
 ```powershell
-# 3. Terapkan skema database SQLite & generate Prisma Client
-npx prisma migrate dev
+# 3. Terapkan skema ke PostgreSQL & generate Prisma Client
+npx prisma db push
+npx prisma generate
 
-# 4. (Opsional) Uji simulasi impor tanpa mengubah database (Dry-Run)
+# 4. (Opsional) Uji simulasi impor Excel tanpa mengubah database (Dry-Run)
 npx tsx scripts/import-excel.ts excel/rpa-management.xlsx --dry-run
 
-# 5. Jalankan seeding / impor aktual ke prisma/dev.db
+# 5. Jalankan seeding idempoten (mengimpor data Excel + 5 akun pengguna default)
 npm run db:seed
 ```
 
-> **Catatan Idempotensi:** Menjalankan `npm run db:seed` atau `npx tsx scripts/import-excel.ts` berkali-kali pada berkas yang sama dijamin menghasilkan **0 duplikat (`0 created, 0 updated`)**.
+> **Catatan Idempotensi:** Menjalankan `npm run db:seed` berkali-kali bersifat aman dan idempoten (`0 created, 0 updated` untuk data Excel yang sama, serta upsert 5 akun default).
 
 ### 3.4 Menjalankan Aplikasi
 
@@ -158,33 +165,67 @@ npm run start
 
 ---
 
-## 4. Panduan Modul & Fitur Utama
+## 4. Autentikasi & Hak Akses (RBAC 3 Role)
 
-- **Audit Trail Admin Lokal (`withAudit`):** Seluruh operasi Create, Update, dan Delete pada Web UI divalidasi dengan Zod dan otomatis dicatat ke `SyncAuditLog` atas nama aktor admin lokal (`local-admin` / `Local Admin`).
-- **1 Project — 1 PIC — Banyak Task (`/projects` → `/projects/[id]`):** Daftar `/projects` menampilkan ringkasan proyek dan status; klik proyek membuka halaman detail `/projects/[id]` dengan tab **PIC Workspace** (tanpa *progress slider*) dan **PIC Timeline** yang tersinkronisasi otomatis saat task dibuat atau diubah.
-- **Mesin Tunggal Timeline Robot FIFO & Slot Kosong 24 Jam (`/robots` & `/infrastructure`):** Seluruh penjadwalan memakai urutan `start → prioritas proyek` dengan pergeseran FIFO (`PLANNED` abu-abu, merah hanya untuk `Forced Collision`), mendukung tampilan **Per Jam** maupun **Per Menit (1.440m)** serta pemetaan slot kosong (*Idle / Free Time*) pada struktur `1 Server → 1 Bot → Banyak Jobs`.
-- **Global Cross-Filtering Bar:** Saring portofolio berdasarkan kata kunci, proyek, PIC, *environment*, status *lifecycle*, atau unit kerja; filter otomatis dipertahankan di URL saat berpindah halaman.
-- **Navigasi Keyboard di `/tasks` (Spreadsheet Grid):** Gunakan `Alt + ↑` / `Alt + ↓` di dalam sel untuk berpindah cepat antar-baris pada kolom yang sama, dan tekan `Enter` untuk menyimpan perubahan sel.
-- **Interaksi Gantt di `/timeline`:**
-  - Geser badan bar untuk memajukan/memundurkan jadwal task; tarik tepi kiri/kanan bar untuk mengubah durasi (*two-way sync* langsung ke `/tasks`).
-  - Gunakan tombol zoom **Harian / Mingguan / Bulanan** untuk memeriksa detail beban harian PIC pada *heatmap*.
-- **Round-Trip Export & Re-Import di `/sync`:**
-  - Klik **Download .xlsx Snapshot** untuk mengunduh 6 sheet lengkap dengan kolom tersembunyi `System_Record_ID`.
-  - Setelah diedit di Excel, unggah kembali lewat `/sync`: gunakan **Preview Diff (Dry-Run)** untuk meninjau perubahan sebelum menekan **Commit Sync to Database**.
+Seluruh rute (kecuali `/login`) dilindungi oleh cookie sesi JWT (`rpa_session`), `src/proxy.ts`, guard halaman server, serta otorisasi pada setiap Server Action dan endpoint API ekspor.
+
+### 4.1 Akun Bawaan Hasil `npm run db:seed`
+
+Password default awal seluruh akun adalah `BsiRpa@2026!` (dapat diubah melalui `SEED_DEFAULT_PASSWORD` di `.env`):
+
+| Username | Nama Lengkap | Role | Tautan PIC |
+|---|---|---|---|
+| `faiq` | Muhammad Faiq Ardyanto Putro | `ADMIN` | PIC Faiq |
+| `andhini` | Andhini Widyasari Putri | `OFFICER` | PIC Andhini |
+| `faisal` | Faisal Abraham | `OFFICER` | PIC Faisal |
+| `silvia` | Silvia Ayu Anggraeini | `OFFICER` | PIC Silvia |
+| `hendra` | Hendra | `REVIEWER` | — |
+
+### 4.2 Matriks Izin per Role
+
+| Role | Menu Sidebar | Akses Rute | Hak Mutasi Data |
+|---|---|---|---|
+| **ADMIN** | Semua 6 menu (`/`, `/projects`, `/infrastructure`, `/reports`, `/sync`, `/settings`) | Bebas ke seluruh rute | Penuh (Create, Edit, Delete, Reassign PIC, Sync Excel, Settings, PIC Directory) |
+| **OFFICER** | **2 menu**: `Manage Usecase` (`/projects`) & `Manage Robots` (`/infrastructure`) | Rute lain otomatis redirect ke `/projects` (kecuali preview/export Usecase Review) | Di **Manage Usecase**: hanya boleh mengedit/menyimpan use case dengan `leadPicId === user.picId` miliknya sendiri. Di **Manage Robots**: bebas menambah & mengedit jadwal/data robot (hapus robot & master server/license/SFTP tetap `ADMIN`). |
+| **REVIEWER** | **4 menu**: `Executive Dashboard` (`/`), `Manage Usecase` (`/projects`), `Manage Robots` (`/infrastructure`), `Reports` (`/reports`) | `/sync` & `/settings` otomatis redirect ke `/` | **Read-Only + Export**: bebas melihat seluruh data dan melakukan **Export Excel & PDF**, tetapi seluruh kontrol Create/Edit/Save/Delete disembunyikan dan ditolak di Server Actions. |
 
 ---
 
-## 5. Panduan Monitoring & Troubleshooting
+## 5. Panduan Modul & Fitur Utama
 
-### 5.1 Memantau Kesehatan Data & Audit lewat UI (`/sync`)
-1. **Tab Conflict Review:** Muncul apabila sebuah proyek/task sudah diubah manual di web (`manualWebOverride = true`), lalu diunggah ulang file Excel dengan nilai berbeda. Pilih **Keep Web** untuk mempertahankan versi web atau **Accept Excel** untuk menerapkan nilai Excel.
-2. **Tab Sync Audit Log:** Menampilkan jejak perubahan tingkat *field* (`{ field: [sebelum, sesudah] }`), sumber perubahan (`WEB` vs `EXCEL_IMPORT`), dan nama PIC pelaksana.
-3. **Tab Import Batches:** Memeriksa riwayat SHA-256 berkas Excel yang pernah diimpor beserta ringkasan statistik *created / updated / unchanged / conflicts*.
+- **Executive Dashboard (`/`):** Menampilkan ringkasan eksekutif bergaya *PLAN RPA 2027* (komposisi portofolio, breakdown per unit pemilik proyek seperti CTG/DBO/FCG, *Top Use Cases*) dan beban kerja khusus **4 PIC utama**.
+- **Manage Usecase (`/projects` & `/projects/[id]`):**
+  - Daftar proyek mendukung **checkbox/checklist** untuk **Review Terpadu** (PDF cetak maksimal **4 usecase per halaman** dengan *page break* rapi) serta **Export Excel** langsung mengikuti filter aktif / item tercentang.
+  - Halaman detail `/projects/[id]` menegakkan aturan **1 Project — 1 PIC — Banyak Task** dengan 3 tab: **PIC Workspace** (tanpa slider progres), **PIC Timeline** (otomatis tersinkronisasi saat task dibuat/diubah), dan **Overview & Bots** (termasuk **Business Impact Before & After**, **Multi-Interconnection Nama + IP**, dan **Multi-Reference Folder + Link**).
+- **Manage Robots (`/infrastructure`):**
+  - Mengelola **Server Nodes**, **Timeline Bot Runner** (`1 Server → 1 Bot → Banyak Jobs`), **Licenses**, dan **SFTP Reference** (bebas kredensial).
+  - Kartu bot server tampil *collapsed* secara default dengan **Expand All / Collapse All**, matriks jam `00`–`23` interaktif yang bisa diklik untuk membuka **drill-down per 1 menit**, serta pemetaan **Idle / Free Time Slots (1.440 menit/hari)**.
+- **Reports (`/reports`):**
+  - Tab **Utilisasi RPA**: 4 kartu KPI armada (`Robots in Inventory`, `Project with Active Schedule`, `Project No Active Schedule`, `Unused Robot`) + grid 2 kolom per server (`USED %` vs `UNUSED %`).
+  - Tab **Robot Automation Schedule**: matriks 24 jam per server dengan *group-header* server, `Time Scheduler`, dan sorotan jam eksekusi, lengkap dengan **Export PDF (Landscape)** & **Export Excel**.
+- **Sync & Governance (`/sync` & `/settings`):** Impor/ekspor `.xlsx` 6 sheet, **Conflict Review**, **SyncAuditLog** (otomatis mencatat nama & role user yang login), serta pengelolaan **PIC Directory**, bobot fase SDLC, tier RAM, dan kamus alias.
 
-### 5.2 Menjalankan Suite Pemeriksaan Kualitas Kode
+---
+
+## 6. Build Standalone & Deployment Linux
+
+Proyek telah dikonfigurasi untuk deployment **server internal Linux (Ubuntu/RHEL)** dengan mode Next.js `output: "standalone"` dan Prisma `binaryTargets` untuk Linux (`debian-openssl-3.0.x` dan `rhel-openssl-3.0.x`), sehingga proses update di server cukup **mengganti folder build** tanpa menyentuh `.env` produksi.
 
 ```powershell
-# 1. Jalankan seluruh unit & integration test (termasuk uji round-trip .xlsx)
+# Hasilkan paket rilis mandiri di .next/standalone/ (menyalin .next/static, public, prisma, & Linux engines)
+npm run build:release
+```
+
+Untuk panduan lengkap setup server Linux (`systemd`, `NGINX`, PostgreSQL, update folder build, rollback < 1 menit, dan troubleshooting), lihat dokumen `DEPLOY.md` di root proyek *(bersifat internal dan tidak di-track di Git)*.
+
+---
+
+## 7. Panduan Monitoring & Troubleshooting
+
+### 7.1 Menjalankan Suite Pemeriksaan Kualitas Kode
+
+```powershell
+# 1. Jalankan seluruh unit & integration test (terisolasi per skema sementara PostgreSQL)
 npm run test
 
 # 2. Generate route types Next.js 16 & periksa tipe TypeScript ketat
@@ -194,51 +235,16 @@ npx tsc --noEmit
 # 3. Periksa aturan linter ESLint
 npm run lint
 
-# 4. Buka antarmuka visual tabel SQLite secara langsung
+# 4. Buka antarmuka visual tabel PostgreSQL secara langsung
 npx prisma studio
 ```
 
-### 5.3 Troubleshooting Umum
+### 7.2 Troubleshooting Umum
 
 | Gejala / Masalah | Penyebab | Solusi |
 |---|---|---|
-| **Peringatan bentrok jadwal robot di `/robots` (7 Live / 11 What-If)** | Dua job aktif pada IP server yang sama memiliki irisan jam jalan (`Start..Start+Durasi+5m`), contoh pada `10.0.1.240` dan `10.0.1.241`. | Buka `/robots`, lihat **24-Hour WIB Execution Matrix** (sel merah), lalu geser jam mulai salah satu job atau pindahkan ke mesin Unattended yang masih longgar. |
-| **Proyek berlabel `Unregistered` di `/projects`** | Task di `To Do List RPA` atau bar di `Ongoing Timeline` belum memiliki entri induk di sheet `Manage RPA`. | Klik judul proyek di `/projects` untuk membuka *Drawer*, lengkapi metadata unit/PIC, lalu klik **Confirm in Master RPA** (atau tambahkan padanan namanya di `/settings` → *Project Alias Dictionary*). |
-| **Lisensi UiPath berstatus `Unknown (Set Date)`** | Sheet `IP RPA` sumber tidak mencantumkan tanggal kedaluwarsa lisensi UiPath. | Buka `/infrastructure` → tab **Licenses**, lalu isi kolom **Expiry Date (Editable)** secara langsung. Tanggal ini tidak akan terhapus saat re-import Excel. |
+| **Garis merah `@prisma/client` has no exported member `UserRole` di IDE** | Cache `tsserver` editor belum memuat ulang tipe hasil `prisma generate`. | Jalankan **`Ctrl + Shift + P` → `TypeScript: Restart TS Server`** di editor. |
+| **`EPERM: operation not permitted` pada `query_engine-windows.dll.node` saat `prisma generate`** | `npm run dev` sedang berjalan di Windows dan mengunci file DLL engine Prisma. | Hentikan `npm run dev` sementara, jalankan `npx prisma generate` atau `npm run build:release`, lalu jalankan ulang `npm run dev`. |
+| **Proyek berlabel `Unregistered` di `/projects`** | Task di `To Do List RPA` atau bar di `Ongoing Timeline` belum memiliki entri induk di `Manage RPA`. | Buka detail proyek → klik **Confirm in Master RPA** (atau tambahkan padanannya di `/settings` → *Project Alias Dictionary*). |
+| **Lisensi UiPath berstatus `Unknown (Set Date)`** | Sheet `IP RPA` sumber tidak mencantumkan tanggal kedaluwarsa. | Buka `/infrastructure` → tab **Licenses**, lalu isi kolom **Expiry Date (Editable)** secara langsung (terlindungi saat re-import Excel). |
 | **Error TypeScript `Cannot find name 'LayoutProps'` setelah clean clone** | File tipe rute `.next/types` belum di-generate oleh Next.js 16. | Jalankan `npx next typegen` sebelum `npx tsc --noEmit`. |
-| **Ingin mereset database lokal SQLite kembali bersih dari Excel awal** | Data uji coba lokal ingin dikembalikan ke kondisi awal workbook. | Hentikan `npm run dev`, lalu jalankan: `npx prisma migrate reset --force` (otomatis membuat ulang `dev.db`, menjalankan migrasi, dan mengeksekusi `prisma/seed.ts`). |
-
----
-
-## 6. Panduan Migrasi SQLite ke PostgreSQL (Production)
-
-Skema Prisma sudah dirancang portabel untuk PostgreSQL (`Json` otomatis dipetakan ke `JSONB`, kunci CUID `String`, dan waktu robot disimpan sebagai integer menit WIB `0..1439`). Ikuti langkah berikut saat berpindah ke server produksi:
-
-1. **Ubah Provider di `prisma/schema.prisma`:**
-   ```prisma
-   datasource db {
-     provider = "postgresql"
-     url      = env("DATABASE_URL")
-   }
-   ```
-   *(Opsional)* Anda dapat menambahkan anotasi `@db.Date` pada kolom tanggal murni seperti `startDate`, `endDate`, `dueDate`, `targetGoLiveDate`, dan `expiryDate`.
-
-2. **Siapkan `DATABASE_URL` PostgreSQL di `.env` / Environment Server:**
-   ```env
-   DATABASE_URL="postgresql://rpa_user:STRONG_PASSWORD@db-host:5432/rpa_management?schema=public&connection_limit=10"
-   ```
-
-3. **Buat Ulang Baseline Migrasi PostgreSQL:**
-   Karena sintaks DDL migrasi awal dibuat untuk SQLite, hapus folder `prisma/migrations` lokal pada *branch* deployment PostgreSQL, lalu buat migrasi awal PostgreSQL:
-   ```powershell
-   Remove-Item -Recurse -Force prisma/migrations
-   npx prisma migrate dev --name init_postgres
-   ```
-   Pada pipeline CI/CD produksi berikutnya, gunakan:
-   ```powershell
-   npx prisma migrate deploy
-   ```
-
-4. **Cutover Data dari SQLite / Excel ke PostgreSQL:**
-   - **Opsi A (Dari Snapshot Terkini):** Di lingkungan SQLite, unduh **Full Workbook Snapshot (`.xlsx`)** melalui `/sync` (`/api/export/workbook`), lalu unggah berkas `.xlsx` tersebut ke instance produksi PostgreSQL melalui halaman `/sync` (seluruh `System_Record_ID`, progres, dan relasi langsung masuk secara utuh).
-   - **Opsi B (Dari Workbook Sumber):** Jalankan `npm run db:seed` terhadap database PostgreSQL baru.
