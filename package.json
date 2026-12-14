@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:release": "prisma generate && next build && node scripts/prepare-release.mjs",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
