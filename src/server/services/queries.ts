@@ -1,12 +1,16 @@
 import {
   BotStatus,
   ConflictState,
+  Environment,
   LifecycleStatus,
   NodeStatus,
   Prisma,
+  ScheduleFreq,
+  ServerRole,
   TaskStatus,
 } from "@prisma/client";
 import { GlobalFilters } from "@/lib/filters";
+import { formatMinuteWib } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { CORE_ASP_PICS } from "@/lib/tokens";
 import {
@@ -1064,5 +1068,291 @@ export async function getSyncAndSettingsData() {
     projectsWithAliases,
     phaseWeights,
     capacityTiers,
+  };
+}
+
+export interface FleetReportJobDto {
+  robotId: string;
+  robotName: string;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  lifecycleStatus: LifecycleStatus;
+  operationalStatus: BotStatus;
+  scheduleFrequency: ScheduleFreq;
+  scheduleText: string | null;
+  timeSchedulerLabel: string;
+  activeDays: string[];
+  durationMinutes: number;
+  hourlySlots: Record<number, string[]>;
+  hasCollisionInHour: Record<number, boolean>;
+}
+
+export interface FleetReportServerDto {
+  id: string;
+  displayName: string;
+  hostname: string;
+  ipAddress: string;
+  role: ServerRole;
+  environment: Environment;
+  status: NodeStatus;
+  site: string | null;
+  osVersion: string | null;
+  uipathVersion: string | null;
+  cpuCores: number | null;
+  ramGb: number | null;
+  storageGb: number | null;
+  usedMinutes: number;
+  freeMinutes: number;
+  utilizationPct24h: number;
+  freePct24h: number;
+  scheduledBlockCount: number;
+  forcedCollisionCount: number;
+  scheduleSummary: string;
+  jobs: FleetReportJobDto[];
+}
+
+export interface FleetReportsData {
+  kpis: {
+    robotsInInventory: number;
+    unattendedCount: number;
+    attendedCount: number;
+    projectsWithActiveSchedule: number;
+    projectsNoActiveSchedule: number;
+    unusedRobots: number;
+    totalProjectsEvaluated: number;
+  };
+  servers: FleetReportServerDto[];
+}
+
+export async function getFleetReportsData(
+  filters: GlobalFilters & { role?: string },
+): Promise<FleetReportsData> {
+  const roleFilter =
+    filters.role === ServerRole.ROBOT_UNATTENDED ||
+    filters.role === ServerRole.ROBOT_ATTENDED
+      ? filters.role
+      : null;
+
+  const [serversRaw, projectsRaw] = await Promise.all([
+    prisma.serverNode.findMany({
+      where: {
+        role: roleFilter
+          ? roleFilter
+          : { in: [ServerRole.ROBOT_UNATTENDED, ServerRole.ROBOT_ATTENDED] },
+        ...(filters.env ? { environment: filters.env } : {}),
+        ...(filters.q
+          ? {
+              OR: [
+                { hostname: { contains: filters.q } },
+                { ipAddress: { contains: filters.q } },
+                { displayName: { contains: filters.q } },
+                {
+                  robots: {
+                    some: {
+                      OR: [
+                        { robotName: { contains: filters.q } },
+                        { project: { projectName: { contains: filters.q } } },
+                      ],
+                    },
+                  },
+                },
+              ],
+            }
+          : {}),
+      },
+      include: {
+        robots: {
+          include: {
+            project: {
+              select: {
+                id: true,
+                projectCode: true,
+                projectName: true,
+                lifecycleStatus: true,
+                priority: true,
+                businessUnit: true,
+              },
+            },
+            runSlots: { orderBy: { startMinute: "asc" } },
+          },
+          orderBy: { robotName: "asc" },
+        },
+      },
+      orderBy: [{ role: "asc" }, { displayName: "asc" }],
+    }),
+    prisma.project.findMany({
+      where: {
+        lifecycleStatus: { not: LifecycleStatus.RETIRED },
+        ...(filters.unit ? { businessUnit: filters.unit } : {}),
+        ...(filters.status ? { lifecycleStatus: filters.status } : {}),
+      },
+      include: {
+        robots: {
+          where: {
+            ...(filters.env ? { server: { environment: filters.env } } : {}),
+            ...(roleFilter ? { server: { role: roleFilter } } : {}),
+          },
+          include: { runSlots: true },
+        },
+      },
+    }),
+  ]);
+
+  const servers: FleetReportServerDto[] = serversRaw.map((srv) => {
+    const botTimeline = buildServerBotTimeline(
+      {
+        serverKey: srv.ipAddress,
+        serverId: srv.id,
+        serverIp: srv.ipAddress,
+        serverHostname: srv.hostname,
+        serverDisplayName: srv.displayName,
+      },
+      srv.robots.map((r) =>
+        toTimelineJobInput({
+          ...r,
+          server: srv,
+        }),
+      ),
+      { includePlanned: true },
+    );
+
+    const blocksByJob = new Map<string, typeof botTimeline.blocks>();
+    for (const blk of botTimeline.blocks) {
+      const list = blocksByJob.get(blk.jobId) ?? [];
+      list.push(blk);
+      blocksByJob.set(blk.jobId, list);
+    }
+
+    const jobs: FleetReportJobDto[] = srv.robots.map((r) => {
+      const activeDays = Array.isArray(r.activeDays)
+        ? (r.activeDays as string[])
+        : ["ALL"];
+      const jobBlocks = blocksByJob.get(r.id) ?? [];
+
+      const hourlySlots: Record<number, string[]> = {};
+      const hasCollisionInHour: Record<number, boolean> = {};
+
+      if (jobBlocks.length > 0) {
+        for (const blk of jobBlocks) {
+          const hr = Math.min(23, Math.max(0, Math.floor(blk.effectiveStart / 60)));
+          const label = formatMinuteWib(blk.effectiveStart);
+          if (!hourlySlots[hr]) hourlySlots[hr] = [];
+          if (!hourlySlots[hr].includes(label)) {
+            hourlySlots[hr].push(label);
+          }
+          if (blk.isForcedCollision) {
+            hasCollisionInHour[hr] = true;
+          }
+        }
+      } else if (r.runSlots.length > 0) {
+        for (const slot of r.runSlots) {
+          const hr = Math.min(23, Math.max(0, Math.floor(slot.startMinute / 60)));
+          const label = formatMinuteWib(slot.startMinute);
+          if (!hourlySlots[hr]) hourlySlots[hr] = [];
+          if (!hourlySlots[hr].includes(label)) {
+            hourlySlots[hr].push(label);
+          }
+        }
+      }
+
+      const dayLabel =
+        activeDays.includes("ALL") || activeDays.length === 0
+          ? "Daily"
+          : activeDays.join(", ");
+      const timeSchedulerLabel =
+        r.scheduleText?.trim() ||
+        `${r.scheduleFrequency} • ${dayLabel} (${r.durationMinutes}m)`;
+
+      return {
+        robotId: r.id,
+        robotName: r.robotName,
+        projectId: r.project.id,
+        projectCode: r.project.projectCode,
+        projectName: r.project.projectName,
+        lifecycleStatus: r.project.lifecycleStatus,
+        operationalStatus: r.operationalStatus,
+        scheduleFrequency: r.scheduleFrequency,
+        scheduleText: r.scheduleText,
+        timeSchedulerLabel,
+        activeDays,
+        durationMinutes: r.durationMinutes,
+        hourlySlots,
+        hasCollisionInHour,
+      };
+    });
+
+    const scheduleSnippets = srv.robots
+      .map((r) => r.scheduleText?.trim())
+      .filter((s): s is string => Boolean(s))
+      .slice(0, 2);
+    const scheduleSummary =
+      botTimeline.blocks.length === 0
+        ? "Belum ada jadwal aktif (0% digunakan)"
+        : scheduleSnippets.length > 0
+          ? `${srv.robots.length} jobs • ${botTimeline.blocks.length} slot (${scheduleSnippets.join(" | ")})`
+          : `${srv.robots.length} jobs • ${botTimeline.blocks.length} slot terjadwal (${botTimeline.usedMinutes}m / 1.440m)`;
+
+    return {
+      id: srv.id,
+      displayName: srv.displayName,
+      hostname: srv.hostname,
+      ipAddress: srv.ipAddress,
+      role: srv.role,
+      environment: srv.environment,
+      status: srv.status,
+      site: srv.site,
+      osVersion: srv.osVersion,
+      uipathVersion: srv.uipathVersion,
+      cpuCores: srv.cpuCores,
+      ramGb: srv.ramGb,
+      storageGb: srv.storageGb,
+      usedMinutes: botTimeline.usedMinutes,
+      freeMinutes: botTimeline.freeMinutes,
+      utilizationPct24h: botTimeline.utilizationPct24h,
+      freePct24h: botTimeline.freePct24h,
+      scheduledBlockCount: botTimeline.blocks.length,
+      forcedCollisionCount: botTimeline.forcedCollisions.length,
+      scheduleSummary,
+      jobs,
+    };
+  });
+
+  const activeInventory = servers.filter((s) => s.status === NodeStatus.ACTIVE);
+  const unattendedCount = activeInventory.filter(
+    (s) => s.role === ServerRole.ROBOT_UNATTENDED,
+  ).length;
+  const attendedCount = activeInventory.filter(
+    (s) => s.role === ServerRole.ROBOT_ATTENDED,
+  ).length;
+  const unusedRobots = activeInventory.filter(
+    (s) => s.usedMinutes === 0 || s.utilizationPct24h === 0,
+  ).length;
+
+  const projectsWithActiveSchedule = projectsRaw.filter((p) =>
+    p.robots.some(
+      (r) =>
+        r.operationalStatus === BotStatus.ACTIVE &&
+        (r.runSlots.length > 0 ||
+          (r.scheduleFrequency === ScheduleFreq.INTERVAL &&
+            (r.intervalMinutes ?? 0) >= 5)),
+    ),
+  ).length;
+  const projectsNoActiveSchedule = Math.max(
+    0,
+    projectsRaw.length - projectsWithActiveSchedule,
+  );
+
+  return {
+    kpis: {
+      robotsInInventory: activeInventory.length,
+      unattendedCount,
+      attendedCount,
+      projectsWithActiveSchedule,
+      projectsNoActiveSchedule,
+      unusedRobots,
+      totalProjectsEvaluated: projectsRaw.length,
+    },
+    servers,
   };
 }

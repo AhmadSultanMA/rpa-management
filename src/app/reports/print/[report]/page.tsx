@@ -1,16 +1,22 @@
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { PrintToolbar } from "@/components/reports/print-toolbar";
 import { parseGlobalFilters } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
+import { ENV_LABELS, LIFECYCLE_META } from "@/lib/tokens";
 import { todayUtc, toIsoDate } from "@/server/excel/normalize/dates";
 import { buildComplianceReportData } from "@/server/export/compliance-report";
+import {
+  formatRoleShort,
+  SCHEDULE_HOURS_ORDER,
+} from "@/server/export/fleet-reports";
 import {
   buildUsecaseReviewRows,
   chunkUsecasePages,
 } from "@/server/export/usecase-review";
 import { buildWeeklyDigestData } from "@/server/export/weekly-digest";
+import { getFleetReportsData } from "@/server/services/queries";
 
 async function ReportBody({
   params,
@@ -509,6 +515,250 @@ async function ReportBody({
             ))}
           </div>
         )}
+      </div>
+    );
+  }
+
+  if (report === "fleet-utilization" || report === "fleet-schedule") {
+    const filters = parseGlobalFilters(sp);
+    const role = typeof sp.role === "string" ? sp.role : undefined;
+    const data = await getFleetReportsData({ ...filters, role });
+    const generatedDate = toIsoDate(todayUtc()) ?? "";
+
+    const qs = new URLSearchParams();
+    if (role) qs.set("role", role);
+    if (filters.env) qs.set("env", filters.env);
+    if (filters.q) qs.set("q", filters.q);
+    if (filters.unit) qs.set("unit", filters.unit);
+    if (filters.status) qs.set("status", filters.status);
+    const queryString = qs.toString();
+
+    if (report === "fleet-utilization") {
+      return (
+        <div className="min-h-screen bg-white text-slate-900 dark:bg-background dark:text-foreground print:bg-white print:text-black">
+          <style>{`
+            @media print {
+              @page { size: A4 landscape; margin: 10mm; }
+              .fleet-card { break-inside: avoid; page-break-inside: avoid; }
+            }
+          `}</style>
+          <PrintToolbar
+            reportSlug="fleet-utilization"
+            title="Utilisasi RPA (Per Server)"
+            queryString={queryString}
+            backHref="/reports"
+            backLabel="Back to Reports"
+          />
+          <article className="mx-auto max-w-[1360px] space-y-5 p-6 print:max-w-none print:p-0">
+            <header className="flex flex-wrap items-end justify-between gap-2 border-b-2 border-[#00A39D] pb-3">
+              <div>
+                <div className="text-[10px] font-semibold tracking-wider text-[#00A39D] uppercase">
+                  Bank Syariah Indonesia • RPA Fleet Governance
+                </div>
+                <h1 className="text-xl font-bold text-slate-900">
+                  Laporan Utilisasi RPA (Per Server / 24 Jam WIB)
+                </h1>
+              </div>
+              <div className="font-mono text-[11px] text-slate-500">
+                Tanggal: {generatedDate} • Total Server: {data.servers.length}
+              </div>
+            </header>
+
+            <section className="grid grid-cols-4 gap-3 text-xs">
+              <div className="rounded-lg border border-t-2 border-t-[#00A39D] p-3">
+                <div className="text-slate-500">Robots in Inventory</div>
+                <div className="mt-1 font-mono text-xl font-bold">
+                  {data.kpis.robotsInInventory}
+                </div>
+                <div className="font-mono text-[10px] text-slate-600">
+                  {data.kpis.unattendedCount} Unattended • {data.kpis.attendedCount} Attended
+                </div>
+              </div>
+              <div className="rounded-lg border border-t-2 border-t-emerald-500 p-3">
+                <div className="text-slate-500">Project with Active Schedule</div>
+                <div className="mt-1 font-mono text-xl font-bold text-emerald-700">
+                  {data.kpis.projectsWithActiveSchedule}
+                </div>
+                <div className="text-[10px] text-slate-600">
+                  dari {data.kpis.totalProjectsEvaluated} project non-retired
+                </div>
+              </div>
+              <div className="rounded-lg border border-t-2 border-t-[#F7941D] p-3">
+                <div className="text-slate-500">Project No Active Schedule</div>
+                <div className="mt-1 font-mono text-xl font-bold text-amber-700">
+                  {data.kpis.projectsNoActiveSchedule}
+                </div>
+                <div className="text-[10px] text-slate-600">Belum terjadwal aktif</div>
+              </div>
+              <div className="rounded-lg border border-t-2 border-t-slate-400 p-3">
+                <div className="text-slate-500">Unused Robot</div>
+                <div className="mt-1 font-mono text-xl font-bold">
+                  {data.kpis.unusedRobots}
+                </div>
+                <div className="text-[10px] text-slate-600">Utilisasi 0% (1.440m free)</div>
+              </div>
+            </section>
+
+            <section className="grid grid-cols-2 gap-3">
+              {data.servers.map((srv) => (
+                <div
+                  key={srv.id}
+                  className="fleet-card space-y-2 rounded-lg border p-3 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-slate-900">
+                        {srv.displayName}{" "}
+                        <span className="rounded bg-[#00A39D]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#006D68]">
+                          {formatRoleShort(srv.role)}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[10px] text-slate-500">
+                        {srv.hostname} • {srv.ipAddress} •{" "}
+                        {ENV_LABELS[srv.environment] ?? srv.environment}
+                      </div>
+                    </div>
+                    <div className="text-right font-mono text-[10px] text-slate-600">
+                      RAM: {srv.ramGb !== null ? `${srv.ramGb} GB` : "—"} • CPU:{" "}
+                      {srv.cpuCores !== null ? `${srv.cpuCores}C` : "—"}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex justify-between font-mono text-[10px]">
+                      <span className="font-semibold text-[#006D68]">
+                        USED {srv.utilizationPct24h}% ({srv.usedMinutes}m)
+                      </span>
+                      <span className="text-slate-500">
+                        UNUSED {srv.freePct24h}% ({srv.freeMinutes}m)
+                      </span>
+                    </div>
+                    <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className="h-full bg-[#00A39D]"
+                        style={{ width: `${Math.min(100, srv.utilizationPct24h)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div className="text-[10px] text-slate-600">
+                    <strong>Jadwal Aktif:</strong> {srv.scheduleSummary}
+                  </div>
+                </div>
+              ))}
+            </section>
+          </article>
+        </div>
+      );
+    }
+
+    // fleet-schedule (Robot Automation Schedule Landscape Matrix)
+    return (
+      <div className="min-h-screen bg-white text-slate-900 dark:bg-background dark:text-foreground print:bg-white print:text-black">
+        <style>{`
+          @media print {
+            @page { size: A4 landscape; margin: 8mm; }
+            thead { display: table-header-group; }
+            tr { break-inside: avoid; page-break-inside: avoid; }
+          }
+        `}</style>
+        <PrintToolbar
+          reportSlug="fleet-schedule"
+          title="Robot Automation Schedule (24 Jam WIB)"
+          queryString={queryString}
+          backHref="/reports"
+          backLabel="Back to Reports"
+        />
+        <article className="mx-auto max-w-[1440px] space-y-4 p-5 print:max-w-none print:p-0">
+          <header className="flex flex-wrap items-end justify-between gap-2 border-b-2 border-[#00A39D] pb-2.5">
+            <div>
+              <div className="text-[10px] font-semibold tracking-wider text-[#00A39D] uppercase">
+                Bank Syariah Indonesia • RPA Operations Schedule
+              </div>
+              <h1 className="text-lg font-bold text-slate-900">
+                Robot Automation Schedule (Per Server → Usecase)
+              </h1>
+            </div>
+            <div className="font-mono text-[10px] text-slate-500">
+              Tanggal: {generatedDate} • {data.servers.length} Server Robot
+            </div>
+          </header>
+
+          <table className="w-full border-collapse text-[9px] leading-tight">
+            <thead>
+              <tr className="border-y bg-slate-100 font-bold uppercase text-slate-700">
+                <th colSpan={2} className="border-r p-1.5 text-left">
+                  PROJECT DETAILS
+                </th>
+                <th className="border-r p-1.5 text-left">PUBLISHED</th>
+                <th colSpan={24} className="p-1.5 text-center">
+                  DETAIL TIME (24 JAM WIB)
+                </th>
+              </tr>
+              <tr className="border-b bg-slate-50 font-semibold">
+                <th className="w-[16%] border-r p-1 text-left">Task Name</th>
+                <th className="w-[8%] border-r p-1 text-left">Status</th>
+                <th className="w-[14%] border-r p-1 text-left">Time Scheduler</th>
+                {SCHEDULE_HOURS_ORDER.map((h) => (
+                  <th
+                    key={h}
+                    className="border-r p-0.5 text-center font-mono last:border-r-0"
+                  >
+                    {String(h).padStart(2, "0")}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.servers.map((srv) => (
+                <Fragment key={`group-${srv.id}`}>
+                  <tr className="border-y bg-[#006D68] text-white">
+                    <td colSpan={27} className="px-2 py-1 font-mono text-[10px] font-bold">
+                      {srv.displayName} {formatRoleShort(srv.role)} ({srv.ipAddress}) — Used {srv.utilizationPct24h}% / Free {srv.freePct24h}%
+                    </td>
+                  </tr>
+                  {srv.jobs.length === 0 ? (
+                    <tr className="border-b">
+                      <td colSpan={27} className="px-2 py-1 text-[9px] italic text-slate-500">
+                        Belum ada project/usecase terjadwal di server ini.
+                      </td>
+                    </tr>
+                  ) : (
+                    srv.jobs.map((job) => (
+                      <tr key={job.robotId} className="border-b align-top">
+                        <td className="border-r p-1 font-medium">
+                          {job.projectName}
+                        </td>
+                        <td className="border-r p-1">
+                          {LIFECYCLE_META[job.lifecycleStatus]?.label ?? job.lifecycleStatus}
+                        </td>
+                        <td className="border-r p-1 text-slate-600">
+                          {job.timeSchedulerLabel}
+                        </td>
+                        {SCHEDULE_HOURS_ORDER.map((h) => {
+                          const slots = job.hourlySlots[h] ?? [];
+                          const isActive = slots.length > 0;
+                          return (
+                            <td
+                              key={h}
+                              className={`border-r p-0.5 text-center font-mono text-[8px] last:border-r-0 ${
+                                job.hasCollisionInHour[h]
+                                  ? "bg-rose-100 font-bold text-rose-700"
+                                  : isActive
+                                    ? "bg-teal-50 font-semibold text-teal-800"
+                                    : ""
+                              }`}
+                            >
+                              {slots.slice(0, 2).join(" ")}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </article>
       </div>
     );
   }

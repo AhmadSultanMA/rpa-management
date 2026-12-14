@@ -1,0 +1,555 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useMemo, useState } from "react";
+import { ServerRole } from "@prisma/client";
+import {
+  ActivityIcon,
+  BotIcon,
+  CalendarCheck2Icon,
+  CalendarOffIcon,
+  CalendarRangeIcon,
+  CpuIcon,
+  DownloadIcon,
+  PrinterIcon,
+  ServerIcon,
+  ServerOffIcon,
+} from "lucide-react";
+import { BotStatusBadge, LifecycleBadge } from "@/components/status-badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ENV_LABELS } from "@/lib/tokens";
+import {
+  formatRoleShort,
+  SCHEDULE_HOURS_ORDER,
+} from "@/server/export/fleet-reports";
+import type {
+  FleetReportsData,
+  FleetReportServerDto,
+} from "@/server/services/queries";
+
+export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
+  const searchParams = useSearchParams();
+  const [activeTab, setActiveTab] = useState<"utilization" | "schedule">(
+    "utilization",
+  );
+  const [roleFilter, setRoleFilter] = useState<
+    "ALL" | "ROBOT_UNATTENDED" | "ROBOT_ATTENDED"
+  >("ALL");
+
+  const filteredServers = useMemo(() => {
+    if (roleFilter === "ALL") return data.servers;
+    return data.servers.filter((s) => s.role === roleFilter);
+  }, [data.servers, roleFilter]);
+
+  const unattendedServers = useMemo(
+    () =>
+      filteredServers.filter((s) => s.role === ServerRole.ROBOT_UNATTENDED),
+    [filteredServers],
+  );
+  const attendedServers = useMemo(
+    () => filteredServers.filter((s) => s.role === ServerRole.ROBOT_ATTENDED),
+    [filteredServers],
+  );
+
+  const exportQuery = useMemo(() => {
+    const next = new URLSearchParams(searchParams.toString());
+    if (roleFilter !== "ALL") next.set("role", roleFilter);
+    else next.delete("role");
+    return next.toString();
+  }, [searchParams, roleFilter]);
+
+  const reportSlug =
+    activeTab === "utilization" ? "fleet-utilization" : "fleet-schedule";
+  const pdfHref = exportQuery
+    ? `/reports/print/${reportSlug}?${exportQuery}`
+    : `/reports/print/${reportSlug}`;
+  const excelHref = exportQuery
+    ? `/api/export/${reportSlug}?${exportQuery}`
+    : `/api/export/${reportSlug}`;
+
+  const renderServerUtilizationCard = (srv: FleetReportServerDto) => {
+    const usedPct = Math.min(100, Math.max(0, srv.utilizationPct24h));
+    const freePct = Math.min(100, Math.max(0, srv.freePct24h));
+    const roleLabel = formatRoleShort(srv.role);
+    const isUnused = srv.usedMinutes === 0;
+
+    return (
+      <Card
+        key={srv.id}
+        className="border-border/80 transition hover:border-[#00A39D]/50"
+      >
+        <CardHeader className="pb-2">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <CardTitle className="flex flex-wrap items-center gap-2 text-sm font-bold">
+                <span className="truncate">{srv.displayName}</span>
+                <span
+                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                    srv.role === ServerRole.ROBOT_UNATTENDED
+                      ? "bg-[#00A39D]/15 text-[#006D68] dark:text-[#5eead4]"
+                      : "bg-[#F7941D]/15 text-amber-800 dark:text-amber-300"
+                  }`}
+                >
+                  {roleLabel}
+                </span>
+              </CardTitle>
+              <CardDescription className="mt-0.5 font-mono text-xs tabular-nums">
+                {srv.hostname} • {srv.ipAddress}
+              </CardDescription>
+            </div>
+            <span
+              className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                isUnused
+                  ? "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              }`}
+            >
+              {isUnused ? "UNUSED (0%)" : `${srv.jobs.length} Usecase`}
+            </span>
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-3 text-xs">
+          {/* Real ServerNode specifications only — "—" if empty */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-lg border bg-muted/20 p-2 text-[11px] sm:grid-cols-4">
+            <div>
+              <div className="text-[10px] text-muted-foreground">Env</div>
+              <div className="font-medium">
+                {ENV_LABELS[srv.environment] ?? srv.environment}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-muted-foreground">RAM</div>
+              <div className="font-mono font-semibold tabular-nums">
+                {srv.ramGb !== null ? `${srv.ramGb} GB` : "—"}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-muted-foreground">CPU</div>
+              <div className="flex items-center gap-1 font-mono font-semibold tabular-nums">
+                <CpuIcon className="size-3 text-muted-foreground" />
+                {srv.cpuCores !== null ? `${srv.cpuCores} Core` : "—"}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-muted-foreground">UiPath / OS</div>
+              <div
+                className="truncate font-mono text-[10px]"
+                title={`${srv.uipathVersion ?? "—"} / ${srv.osVersion ?? "—"}`}
+              >
+                {srv.uipathVersion ?? srv.osVersion ?? "—"}
+              </div>
+            </div>
+          </div>
+
+          {/* USED % vs UNUSED % Progress Bar (24h / 1,440m reference) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+              <span className="font-semibold text-[#006D68] dark:text-[#5eead4]">
+                USED {usedPct}% ({srv.usedMinutes}m)
+              </span>
+              <span className="text-muted-foreground">
+                UNUSED {freePct}% ({srv.freeMinutes}m)
+              </span>
+            </div>
+            <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+              {usedPct > 0 && (
+                <div
+                  className="h-full bg-[#00A39D] transition-all"
+                  style={{ width: `${usedPct}%` }}
+                  title={`Used: ${srv.usedMinutes}m / 1.440m (${usedPct}%)`}
+                />
+              )}
+              {freePct > 0 && (
+                <div
+                  className="h-full bg-slate-300/70 dark:bg-slate-700/70"
+                  style={{ width: `${freePct}%` }}
+                  title={`Unused: ${srv.freeMinutes}m / 1.440m (${freePct}%)`}
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Concise active schedule summary */}
+          <div className="rounded-md border bg-card px-2.5 py-1.5 text-[11px] leading-relaxed text-muted-foreground">
+            <span className="font-semibold text-foreground">Jadwal Aktif:</span>{" "}
+            {srv.scheduleSummary}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header & Actions */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <div className="text-[11px] font-semibold tracking-wider text-[#00A39D] uppercase">
+            Bank Syariah Indonesia • Operational Fleet Reports
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight">
+            RPA Fleet Reports (Per Server)
+          </h1>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            Laporan operasional berbasis <strong>1 Server / Robot → Banyak Project / Usecase</strong> dengan perhitungan FIFO 24 jam (1.440 menit/hari)
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border bg-background p-0.5">
+            {(
+              [
+                ["ALL", `All (${data.servers.length})`],
+                ["ROBOT_UNATTENDED", "Unattended"],
+                ["ROBOT_ATTENDED", "Attended"],
+              ] as const
+            ).map(([val, label]) => (
+              <Button
+                key={val}
+                type="button"
+                size="xs"
+                variant={roleFilter === val ? "default" : "ghost"}
+                onClick={() => setRoleFilter(val)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+
+          <a
+            href={excelHref}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-3 text-xs font-medium hover:bg-muted"
+          >
+            <DownloadIcon className="size-3.5" />
+            Export Excel (.xlsx)
+          </a>
+
+          <Link
+            href={pdfHref}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#00A39D] px-3 text-xs font-medium text-white hover:bg-[#008C87]"
+          >
+            <PrinterIcon className="size-3.5" />
+            Export PDF (Landscape)
+          </Link>
+        </div>
+      </div>
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) =>
+          setActiveTab(v === "schedule" ? "schedule" : "utilization")
+        }
+        className="w-full"
+      >
+        <TabsList>
+          <TabsTrigger value="utilization">
+            <ActivityIcon className="size-3.5" />
+            Utilisasi RPA ({filteredServers.length} Server)
+          </TabsTrigger>
+          <TabsTrigger value="schedule">
+            <CalendarRangeIcon className="size-3.5" />
+            Robot Automation Schedule
+          </TabsTrigger>
+        </TabsList>
+
+        {/* TAB 1: UTILISASI RPA (4 KPI CARDS + 2-COLUMN SERVER GRID) */}
+        <TabsContent value="utilization" className="space-y-5 pt-3">
+          {/* 4 Corporate KPI Cards */}
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Card className="border-t-2 border-t-[#00A39D]">
+              <CardHeader className="pb-2">
+                <CardDescription className="flex items-center justify-between text-xs font-medium">
+                  <span>Robots in Inventory</span>
+                  <BotIcon className="size-4 text-[#00A39D]" />
+                </CardDescription>
+                <CardTitle className="font-mono text-2xl font-bold tabular-nums">
+                  {data.kpis.robotsInInventory}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="font-mono text-xs tabular-nums text-muted-foreground">
+                <span className="font-semibold text-[#006D68] dark:text-[#5eead4]">
+                  {data.kpis.unattendedCount} Unattended
+                </span>{" "}
+                •{" "}
+                <span className="font-semibold text-amber-700 dark:text-amber-300">
+                  {data.kpis.attendedCount} Attended
+                </span>
+              </CardContent>
+            </Card>
+
+            <Card className="border-t-2 border-t-emerald-500">
+              <CardHeader className="pb-2">
+                <CardDescription className="flex items-center justify-between text-xs font-medium">
+                  <span>Project with Active Schedule</span>
+                  <CalendarCheck2Icon className="size-4 text-emerald-600" />
+                </CardDescription>
+                <CardTitle className="font-mono text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  {data.kpis.projectsWithActiveSchedule}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-muted-foreground">
+                Dari{" "}
+                <span className="font-mono font-semibold tabular-nums text-foreground">
+                  {data.kpis.totalProjectsEvaluated}
+                </span>{" "}
+                project/usecase non-retired
+              </CardContent>
+            </Card>
+
+            <Card className="border-t-2 border-t-[#F7941D]">
+              <CardHeader className="pb-2">
+                <CardDescription className="flex items-center justify-between text-xs font-medium">
+                  <span>Project No Active Schedule</span>
+                  <CalendarOffIcon className="size-4 text-[#F7941D]" />
+                </CardDescription>
+                <CardTitle className="font-mono text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                  {data.kpis.projectsNoActiveSchedule}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-muted-foreground">
+                Project/usecase tanpa jadwal bot aktif
+              </CardContent>
+            </Card>
+
+            <Card className="border-t-2 border-t-slate-400">
+              <CardHeader className="pb-2">
+                <CardDescription className="flex items-center justify-between text-xs font-medium">
+                  <span>Unused Robot</span>
+                  <ServerOffIcon className="size-4 text-slate-500" />
+                </CardDescription>
+                <CardTitle className="font-mono text-2xl font-bold tabular-nums">
+                  {data.kpis.unusedRobots}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-muted-foreground">
+                Server robot aktif dengan utilisasi 0% (1.440m free)
+              </CardContent>
+            </Card>
+          </div>
+
+          {filteredServers.length === 0 ? (
+            <Card>
+              <CardContent className="py-10 text-center text-xs text-muted-foreground">
+                Tidak ada server robot yang cocok dengan filter aktif.
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="space-y-5">
+              {unattendedServers.length > 0 && (
+                <section className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#006D68] dark:text-[#5eead4]">
+                    <ServerIcon className="size-3.5" />
+                    Unattended Robot Servers ({unattendedServers.length})
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {unattendedServers.map(renderServerUtilizationCard)}
+                  </div>
+                </section>
+              )}
+
+              {attendedServers.length > 0 && (
+                <section className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                    <ServerIcon className="size-3.5" />
+                    Attended Robot Servers ({attendedServers.length})
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {attendedServers.map(renderServerUtilizationCard)}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+        </TabsContent>
+
+        {/* TAB 2: ROBOT AUTOMATION SCHEDULE (24H MATRIX PER SERVER -> MANY USECASES) */}
+        <TabsContent value="schedule" className="space-y-3 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>
+              Matriks jadwal 24 jam WIB per server robot berdasarkan hasil penempatan <strong>FIFO Timeline Engine</strong>.
+            </span>
+            <div className="flex items-center gap-3 text-[11px]">
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2.5 rounded-xs border border-[#00A39D]/40 bg-[#00A39D]/20" />
+                Slot Jam Aktif
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2.5 rounded-xs border border-rose-500/40 bg-rose-500/20" />
+                Forced Collision
+              </span>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border bg-card">
+            <table className="w-full min-w-[1480px] border-collapse text-[11px]">
+              <thead>
+                <tr className="border-b bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:bg-muted dark:text-foreground">
+                  <th colSpan={2} className="border-r px-3 py-2 text-left">
+                    PROJECT DETAILS
+                  </th>
+                  <th className="border-r px-3 py-2 text-left">PUBLISHED</th>
+                  <th colSpan={24} className="px-3 py-2 text-center">
+                    DETAIL TIME (24 JAM WIB)
+                  </th>
+                </tr>
+                <tr className="border-b bg-muted/40 text-[10px] font-semibold">
+                  <th className="sticky left-0 z-10 w-60 border-r bg-muted/95 px-2.5 py-1.5 text-left backdrop-blur-xs">
+                    Task Name
+                  </th>
+                  <th className="w-36 border-r px-2 py-1.5 text-left">Status</th>
+                  <th className="w-56 border-r px-2.5 py-1.5 text-left">
+                    Time Scheduler
+                  </th>
+                  {SCHEDULE_HOURS_ORDER.map((h) => (
+                    <th
+                      key={h}
+                      className="w-11 border-r border-border/50 px-1 py-1.5 text-center font-mono tabular-nums last:border-r-0"
+                    >
+                      {String(h).padStart(2, "0")}:00
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+
+              <tbody>
+                {filteredServers.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={27}
+                      className="py-10 text-center text-xs text-muted-foreground"
+                    >
+                      Tidak ada server robot sesuai filter.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredServers.map((srv) => {
+                    const roleLabel = formatRoleShort(srv.role);
+                    return (
+                      <ServerScheduleGroupRows
+                        key={srv.id}
+                        srv={srv}
+                        roleLabel={roleLabel}
+                      />
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function ServerScheduleGroupRows({
+  srv,
+  roleLabel,
+}: {
+  srv: FleetReportServerDto;
+  roleLabel: string;
+}) {
+  return (
+    <>
+      {/* Dark Tosca Server Group Header */}
+      <tr className="border-y bg-[#006D68] text-white">
+        <td colSpan={27} className="px-3 py-2 font-mono text-xs font-bold">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {srv.displayName} {roleLabel} ({srv.ipAddress}) — {srv.hostname}
+            </span>
+            <span className="text-[11px] font-normal text-teal-100">
+              Used {srv.utilizationPct24h}% ({srv.usedMinutes}m) • Free{" "}
+              {srv.freePct24h}% ({srv.freeMinutes}m) • {srv.jobs.length} Usecase
+            </span>
+          </div>
+        </td>
+      </tr>
+
+      {srv.jobs.length === 0 ? (
+        <tr className="border-b bg-muted/10">
+          <td
+            colSpan={27}
+            className="px-3 py-2.5 text-xs italic text-muted-foreground"
+          >
+            Belum ada project/usecase terjadwal di server ini (100% idle / 1.440m free).
+          </td>
+        </tr>
+      ) : (
+        srv.jobs.map((job) => (
+          <tr
+            key={job.robotId}
+            className="border-b align-top hover:bg-muted/20"
+          >
+            <td className="sticky left-0 z-10 border-r bg-card px-2.5 py-2">
+              <Link
+                href={`/projects/${job.projectId}`}
+                className="font-medium text-foreground hover:text-[#00A39D] hover:underline"
+              >
+                {job.projectName}
+              </Link>
+              <div className="font-mono text-[10px] text-muted-foreground">
+                {job.projectCode}
+                {job.robotName !== job.projectName ? ` • ${job.robotName}` : ""}
+              </div>
+            </td>
+            <td className="border-r px-2 py-2">
+              <div className="flex flex-col items-start gap-1">
+                <LifecycleBadge status={job.lifecycleStatus} />
+                <BotStatusBadge status={job.operationalStatus} />
+              </div>
+            </td>
+            <td className="border-r px-2.5 py-2 text-[10px] leading-snug text-muted-foreground">
+              {job.timeSchedulerLabel}
+            </td>
+            {SCHEDULE_HOURS_ORDER.map((h) => {
+              const slots = job.hourlySlots[h] ?? [];
+              const hasCollision = Boolean(job.hasCollisionInHour[h]);
+              const isActive = slots.length > 0;
+              return (
+                <td
+                  key={h}
+                  className={`border-r border-border/40 px-1 py-1.5 text-center font-mono text-[10px] tabular-nums last:border-r-0 ${
+                    hasCollision
+                      ? "bg-rose-500/20 font-semibold text-rose-700 dark:text-rose-300"
+                      : isActive
+                        ? "bg-[#00A39D]/15 font-semibold text-[#006D68] dark:bg-[#00A39D]/25 dark:text-[#5eead4]"
+                        : ""
+                  }`}
+                  title={
+                    isActive
+                      ? `${job.projectName} @ ${String(h).padStart(2, "0")}:00 — ${slots.join(", ")} WIB`
+                      : undefined
+                  }
+                >
+                  {isActive ? (
+                    <div className="flex flex-col gap-0.5 leading-tight">
+                      {slots.slice(0, 3).map((lbl) => (
+                        <span key={lbl}>{lbl}</span>
+                      ))}
+                      {slots.length > 3 && (
+                        <span className="text-[9px] opacity-75">
+                          +{slots.length - 3}
+                        </span>
+                      )}
+                    </div>
+                  ) : null}
+                </td>
+              );
+            })}
+          </tr>
+        ))
+      )}
+    </>
+  );
+}

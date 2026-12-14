@@ -7,6 +7,10 @@ import {
   renderComplianceMarkdown,
 } from "@/server/export/compliance-report";
 import {
+  generateFleetScheduleWorkbook,
+  generateFleetUtilizationWorkbook,
+} from "@/server/export/fleet-reports";
+import {
   buildUsecaseReviewRows,
   generateUsecaseReviewWorkbook,
 } from "@/server/export/usecase-review";
@@ -15,6 +19,7 @@ import {
   renderWeeklyDigestMarkdown,
 } from "@/server/export/weekly-digest";
 import { generateFullWorkbookSnapshot } from "@/server/export/workbook-export";
+import { getFleetReportsData } from "@/server/services/queries";
 
 export async function GET(
   request: Request,
@@ -89,8 +94,36 @@ export async function GET(
     });
   }
 
+  if (report === "fleet-utilization" || report === "fleet-schedule") {
+    const url = new URL(request.url);
+    const rawParams: Record<string, string | undefined> = {};
+    for (const [k, v] of url.searchParams.entries()) {
+      rawParams[k] = v;
+    }
+    const filters = parseGlobalFilters(rawParams);
+    const role = url.searchParams.get("role") ?? undefined;
+    const data = await getFleetReportsData({ ...filters, role });
+    const buffer =
+      report === "fleet-utilization"
+        ? generateFleetUtilizationWorkbook(data)
+        : generateFleetScheduleWorkbook(data);
+    const filename =
+      report === "fleet-utilization"
+        ? `rpa-utilisasi-fleet-${dateSlug}.xlsx`
+        : `rpa-automation-schedule-${dateSlug}.xlsx`;
+    return new Response(new Uint8Array(buffer), {
+      status: 200,
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="${filename}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
   return Response.json(
-    { error: `Unknown export report "${report}". Valid: workbook, weekly-digest, compliance, usecase-review` },
+    { error: `Unknown export report "${report}". Valid: workbook, weekly-digest, compliance, usecase-review, fleet-utilization, fleet-schedule` },
     { status: 404 },
   );
 }

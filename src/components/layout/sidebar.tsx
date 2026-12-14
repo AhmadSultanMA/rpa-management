@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
+  BarChart3Icon,
   FolderKanbanIcon,
   LayoutDashboardIcon,
   RefreshCwIcon,
@@ -31,6 +32,13 @@ export const NAV_ITEMS = [
     label: "Manage Robots",
     shortLabel: "IP RPA & SFTP",
     icon: ServerIcon,
+    preserveFilters: true,
+  },
+  {
+    href: "/reports",
+    label: "Reports",
+    shortLabel: "Reports",
+    icon: BarChart3Icon,
     preserveFilters: true,
   },
   {

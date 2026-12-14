@@ -15,8 +15,17 @@ import {
 } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { __setPrismaClientForTests, resolvePrismaClient } from "@/lib/prisma";
-import { getDashboardData, getProjectDetailData, getProjectsData } from "@/server/services/queries";
+import {
+  getDashboardData,
+  getFleetReportsData,
+  getProjectDetailData,
+  getProjectsData,
+} from "@/server/services/queries";
 import { CORE_ASP_PICS } from "@/lib/tokens";
+import {
+  generateFleetScheduleWorkbook,
+  generateFleetUtilizationWorkbook,
+} from "@/server/export/fleet-reports";
 import {
   buildUsecaseReviewRows,
   chunkUsecasePages,
@@ -543,5 +552,35 @@ describe("Phase 5 — 1 Project/1 PIC Auto-Sync & Unified FIFO 24h Robot Timelin
         "Timeline Robot",
       ]),
     );
+
+    // Fleet Reports (/reports): KPIs, 24h utilization per server, and Excel exports
+    const sidebarSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/layout/sidebar.tsx"),
+      "utf8",
+    );
+    expect(sidebarSrc).toContain('href: "/reports"');
+
+    const fleetReports = await getFleetReportsData({});
+    expect(fleetReports.kpis.robotsInInventory).toBe(
+      fleetReports.kpis.unattendedCount + fleetReports.kpis.attendedCount,
+    );
+    expect(
+      fleetReports.kpis.projectsWithActiveSchedule +
+        fleetReports.kpis.projectsNoActiveSchedule,
+    ).toBe(fleetReports.kpis.totalProjectsEvaluated);
+    expect(fleetReports.servers.length).toBeGreaterThan(0);
+    for (const srv of fleetReports.servers) {
+      expect(srv.usedMinutes + srv.freeMinutes).toBe(MINUTES_PER_DAY);
+    }
+
+    const utilWb = XLSX.read(generateFleetUtilizationWorkbook(fleetReports), {
+      type: "buffer",
+    });
+    expect(utilWb.SheetNames).toEqual(["Summary KPI", "Utilisasi RPA"]);
+
+    const schedWb = XLSX.read(generateFleetScheduleWorkbook(fleetReports), {
+      type: "buffer",
+    });
+    expect(schedWb.SheetNames).toEqual(["Robot Automation Schedule"]);
   });
 });

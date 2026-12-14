@@ -11,13 +11,21 @@ export function PrintToolbar({
   backHref = "/sync",
   backLabel = "Back to Sync & Reports",
 }: {
-  reportSlug: "weekly-digest" | "compliance" | "usecase-review";
+  reportSlug:
+    | "weekly-digest"
+    | "compliance"
+    | "usecase-review"
+    | "fleet-utilization"
+    | "fleet-schedule";
   title: string;
   queryString?: string;
   backHref?: string;
   backLabel?: string;
 }) {
-  const isUsecaseReview = reportSlug === "usecase-review";
+  const isExcelReport =
+    reportSlug === "usecase-review" ||
+    reportSlug === "fleet-utilization" ||
+    reportSlug === "fleet-schedule";
   const exportHref = queryString
     ? `/api/export/${reportSlug}?${queryString}`
     : `/api/export/${reportSlug}`;
@@ -41,11 +49,11 @@ export function PrintToolbar({
           className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium hover:bg-muted"
         >
           <DownloadIcon className="size-3.5" />
-          {isUsecaseReview ? "Export Excel (.xlsx)" : "Download Markdown (.md)"}
+          {isExcelReport ? "Export Excel (.xlsx)" : "Download Markdown (.md)"}
         </a>
         <Button size="sm" onClick={() => window.print()}>
           <PrinterIcon className="size-3.5" />
-          {isUsecaseReview ? "Export PDF" : "Print / Save as PDF"}
+          {isExcelReport ? "Export PDF" : "Print / Save as PDF"}
         </Button>
       </div>
     </div>
