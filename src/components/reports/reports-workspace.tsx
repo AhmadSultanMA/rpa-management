@@ -465,6 +465,7 @@ function ServerScheduleGroupRows({
       <tr className="border-y bg-teal-800 text-white">
         <td
           colSpan={27}
+          style={{ backgroundColor: "#006B66", color: "#ffffff" }}
           className="bg-teal-800 px-3 py-2 font-mono text-xs font-bold text-white"
         >
           <div className="flex items-center justify-between gap-4">

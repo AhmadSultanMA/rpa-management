@@ -38,10 +38,10 @@ excel/*.xls
 excel/~$*
 !excel/.gitkeep
 
-# ---- generated import reports / exports
-reports/
-exports/
-tmp/
+# ---- generated import reports / exports (root-only so src/**/reports/ is scanned by Git & Tailwind v4)
+/reports/
+/exports/
+/tmp/
 
 # ---- logs & OS
 npm-debug.log*
