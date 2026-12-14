@@ -11,7 +11,6 @@ import {
   CheckCircle2Icon,
   DownloadIcon,
   FolderKanbanIcon,
-  PrinterIcon,
   ShieldAlertIcon,
 } from "lucide-react";
 import { LifecycleChart } from "@/components/dashboard/lifecycle-chart";
@@ -29,6 +28,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { parseGlobalFilters } from "@/lib/filters";
+import { enforceRouteAccess } from "@/lib/rbac-server";
 import { getDashboardData } from "@/server/services/queries";
 
 async function DashboardContent({
@@ -37,6 +37,7 @@ async function DashboardContent({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await connection();
+  await enforceRouteAccess("/");
   const filters = parseGlobalFilters(await searchParams);
   const data = await getDashboardData(filters);
   const { kpis } = data;

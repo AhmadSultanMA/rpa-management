@@ -8,6 +8,7 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { authorizeAdmin } from "@/lib/rbac-server";
 import { safeRevalidatePath } from "@/lib/revalidate";
 import { normKey } from "../excel/normalize/text";
 import { withAudit } from "../services/audit";
@@ -44,6 +45,8 @@ const createPicSchema = z.object({
 export async function createPicAction(
   raw: z.input<typeof createPicSchema>,
 ): Promise<ActionResult<{ id: string }>> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = createPicSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid PIC input" };
@@ -136,6 +139,8 @@ const updatePicSchema = z.object({
 export async function updatePicAction(
   raw: z.input<typeof updatePicSchema>,
 ): Promise<ActionResult> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = updatePicSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid PIC update" };
@@ -217,6 +222,8 @@ const togglePicSchema = z.object({
 export async function togglePicActiveAction(
   raw: z.input<typeof togglePicSchema>,
 ): Promise<ActionResult> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = togglePicSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid toggle request" };
@@ -252,6 +259,8 @@ const deletePicSchema = z.object({
 export async function deletePicAction(
   raw: z.input<typeof deletePicSchema> | string,
 ): Promise<ActionResult<{ blockers?: PicDeleteBlockers }>> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
   const payload = typeof raw === "string" ? { id: raw } : raw;
   const parsed = deletePicSchema.safeParse(payload);
   if (!parsed.success) {

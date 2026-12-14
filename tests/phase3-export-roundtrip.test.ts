@@ -1,10 +1,8 @@
-import { execSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { AuditAction, ChangeSource, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
+import { setupPostgresTestDb } from "./helpers/postgres-test-db";
 import {
   importWorkbookFromBuffer,
   importWorkbookFromFile,
@@ -29,27 +27,19 @@ import { recordAuditLog } from "@/server/services/audit";
 const EXCEL_PATH = path.resolve(process.cwd(), "excel/rpa-management.xlsx");
 
 describe("Phase 3 — 6-Sheet Round-Trip Export/Import & Executive Reports", () => {
-  let tmpDir: string;
+  let cleanupDb: (() => Promise<void>) | undefined;
   let prisma: PrismaClient;
   const refDate = utcDate(2026, 12, 6)!;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpa-phase3-test-"));
-    const dbUrl = `file:${path.join(tmpDir, "phase3.db")}`;
-    execSync("npx prisma migrate deploy", {
-      cwd: process.cwd(),
-      env: { ...process.env, DATABASE_URL: dbUrl },
-      stdio: "pipe",
-    });
-    prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
+    const handle = await setupPostgresTestDb("phase3");
+    prisma = handle.prisma;
+    cleanupDb = handle.cleanup;
     await importWorkbookFromFile(prisma, EXCEL_PATH, { referenceDate: refDate });
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect();
-    if (tmpDir && fs.existsSync(tmpDir)) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    await cleanupDb?.();
   });
 
   it("exports 6 sheets with hidden System_Record_ID and re-imports with 0 creates & 0 duplicates", async () => {

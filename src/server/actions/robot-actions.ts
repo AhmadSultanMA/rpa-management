@@ -10,6 +10,7 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { authorizeAdmin, authorizeRobotMutation } from "@/lib/rbac-server";
 import { safeRevalidatePath } from "@/lib/revalidate";
 import { formatMinuteWib } from "@/lib/format";
 import { validateEnvironmentIsolation } from "../domain/capacity-guard/capacity";
@@ -71,6 +72,9 @@ function parseTimesCsv(csv: string | undefined): number[] {
 export async function upsertRobotAction(
   raw: z.input<typeof upsertRobotSchema>,
 ): Promise<ActionResult<{ id: string; collisions?: ScheduleCollision[] }>> {
+  const guard = await authorizeRobotMutation();
+  if (!guard.ok) return { ok: false, error: guard.error };
+
   const parsed = upsertRobotSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid robot input" };
@@ -339,6 +343,9 @@ export async function updateRobotStatusAction(
   id: string,
   operationalStatus: BotStatus,
 ): Promise<ActionResult> {
+  const guard = await authorizeRobotMutation();
+  if (!guard.ok) return { ok: false, error: guard.error };
+
   const parsed = robotStatusSchema.safeParse({ id, operationalStatus });
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid bot status" };
@@ -373,6 +380,9 @@ const deleteRobotSchema = z.object({
 export async function deleteRobotAction(
   raw: z.input<typeof deleteRobotSchema> | string,
 ): Promise<ActionResult<{ deletedRunSlots: number }>> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
+
   const payload = typeof raw === "string" ? { id: raw } : raw;
   const parsed = deleteRobotSchema.safeParse(payload);
   if (!parsed.success) {

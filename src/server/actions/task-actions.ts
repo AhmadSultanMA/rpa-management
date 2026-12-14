@@ -10,6 +10,8 @@ import {
   TaskStatus,
 } from "@prisma/client";
 import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { authorizeProjectEdit } from "@/lib/rbac-server";
 import { safeRevalidatePath } from "@/lib/revalidate";
 import { normalizeDate, todayUtc } from "../excel/normalize/dates";
 import { normKey } from "../excel/normalize/text";
@@ -60,6 +62,14 @@ export async function createTaskAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid task input" };
   }
   const input = parsed.data;
+
+  const projTarget = await prisma.project.findUnique({
+    where: { id: input.projectId },
+    select: { leadPicId: true },
+  });
+  if (!projTarget) return { ok: false, error: "Project not found" };
+  const guard = await authorizeProjectEdit(projTarget.leadPicId);
+  if (!guard.ok) return { ok: false, error: guard.error };
 
   const resolvedStatus =
     input.status ??
@@ -196,6 +206,14 @@ export async function updateTaskAction(
   }
   const { id, ...patch } = parsed.data;
 
+  const taskTarget = await prisma.toDoTask.findUnique({
+    where: { id },
+    include: { project: { select: { leadPicId: true } } },
+  });
+  if (!taskTarget) return { ok: false, error: "Task not found" };
+  const guard = await authorizeProjectEdit(taskTarget.project.leadPicId);
+  if (!guard.ok) return { ok: false, error: guard.error };
+
   await withAudit(async (tx) => {
     const before = await tx.toDoTask.findUniqueOrThrow({
       where: { id },
@@ -280,6 +298,14 @@ export async function deleteTaskAction(id: string): Promise<ActionResult> {
   if (!parsed.success) {
     return { ok: false, error: "Invalid task ID" };
   }
+
+  const taskTarget = await prisma.toDoTask.findUnique({
+    where: { id: parsed.data },
+    include: { project: { select: { leadPicId: true } } },
+  });
+  if (!taskTarget) return { ok: false, error: "Task not found" };
+  const guard = await authorizeProjectEdit(taskTarget.project.leadPicId);
+  if (!guard.ok) return { ok: false, error: guard.error };
 
   await withAudit(async (tx) => {
     const before = await tx.toDoTask.findUniqueOrThrow({ where: { id: parsed.data } });

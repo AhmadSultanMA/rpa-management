@@ -5,6 +5,7 @@ import {
   RobotsWorkspace,
 } from "@/components/robots/robots-workspace";
 import { parseGlobalFilters } from "@/lib/filters";
+import { enforceRouteAccess } from "@/lib/rbac-server";
 import { evaluateLicenseExpiry } from "@/server/domain/capacity-guard/license";
 import { todayUtc } from "@/server/excel/normalize/dates";
 import { getRobotsData } from "@/server/services/queries";
@@ -15,6 +16,7 @@ async function RobotsContent({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await connection();
+  await enforceRouteAccess("/robots");
   const filters = parseGlobalFilters(await searchParams);
   const today = todayUtc();
   const {

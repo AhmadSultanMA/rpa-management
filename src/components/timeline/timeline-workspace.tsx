@@ -142,11 +142,13 @@ export function TimelineWorkspace({
   rangeEnd,
   todayIso,
   lanes,
+  readOnly = false,
 }: {
   rangeStart: string;
   rangeEnd: string;
   todayIso: string;
   lanes: TimelinePicLaneDto[];
+  readOnly?: boolean;
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(lanes.map((l) => [l.picId, true])),
@@ -164,9 +166,11 @@ export function TimelineWorkspace({
   const trackWidth = totalDays * pxPerDay;
 
   // Require a 4px drag threshold so normal clicks still open the detail modal
-  const sensors = useSensors(
+  const activeSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
   );
+  const emptySensors = useSensors();
+  const sensors = readOnly ? emptySensors : activeSensors;
 
   const calendarDays = useMemo(() => {
     const out: Array<{
@@ -277,6 +281,7 @@ export function TimelineWorkspace({
   };
 
   const openRescheduleModal = (t: TimelineBarDto) => {
+    if (readOnly) return;
     setEditingTask(t);
     setEditStart(t.startDate ?? "");
     setEditDue(t.dueDate ?? "");

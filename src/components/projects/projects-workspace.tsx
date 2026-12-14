@@ -38,6 +38,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import type { SessionUser } from "@/lib/auth";
+import { canCreateOrDeleteProject, canEditProject } from "@/lib/rbac";
 import { CORE_ASP_PICS, LIFECYCLE_META, PRIORITY_META } from "@/lib/tokens";
 import {
   createProjectAction,
@@ -122,15 +124,18 @@ export interface PicOptionDto {
 export function ProjectsWorkspace({
   projects,
   pics,
+  currentUser,
 }: {
   projects: ProjectRowDto[];
   pics: PicOptionDto[];
+  currentUser?: SessionUser | null;
 }) {
   const searchParams = useSearchParams();
   const [showRetired, setShowRetired] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [isPending, startTransition] = useTransition();
+  const canCreateProject = canCreateOrDeleteProject(currentUser);
 
   const sortedPics = useMemo(() => {
     const coreSet = new Set<string>(CORE_ASP_PICS);
@@ -391,6 +396,7 @@ export function ProjectsWorkspace({
             Show Retired
           </label>
 
+          {canCreateProject && (
           <Dialog open={createOpen} onOpenChange={setCreateOpen}>
             <DialogTrigger render={<Button size="sm" />}>
               <PlusIcon className="size-4" />
@@ -900,6 +906,7 @@ export function ProjectsWorkspace({
               </form>
             </DialogContent>
           </Dialog>
+          )}
         </div>
       </div>
 
@@ -960,7 +967,8 @@ export function ProjectsWorkspace({
                             <AlertTriangleIcon className="size-2.5" /> Unregistered
                           </span>
                         )}
-                        {p.recommendedStatus === "LIVE" && (
+                        {p.recommendedStatus === "LIVE" &&
+                          canEditProject(currentUser, p.leadPicId) && (
                           <button
                             type="button"
                             onClick={(e) => {

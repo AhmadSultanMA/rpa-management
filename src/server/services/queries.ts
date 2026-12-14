@@ -996,7 +996,7 @@ export async function getInfrastructureData(filters: GlobalFilters) {
 }
 
 export async function getSyncAndSettingsData() {
-  const [batches, conflicts, auditLogs, pics, projectsWithAliases, settingsRows] =
+  const [batches, conflicts, auditLogs, pics, users, projectsWithAliases, settingsRows] =
     await Promise.all([
       prisma.importBatch.findMany({
         orderBy: { createdAt: "desc" },
@@ -1026,6 +1026,9 @@ export async function getSyncAndSettingsData() {
         },
         orderBy: [{ isActive: "desc" }, { fullName: "asc" }],
       }),
+      prisma.user.findMany({
+        select: { id: true, username: true, fullName: true, role: true },
+      }),
       prisma.project.findMany({
         orderBy: { projectCode: "asc" },
         select: {
@@ -1039,13 +1042,18 @@ export async function getSyncAndSettingsData() {
     ]);
 
   const picNameById = new Map(pics.map((p) => [p.id, p.fullName]));
+  const userNameById = new Map(
+    users.map((u) => [u.id, `${u.fullName} (${u.role})`]),
+  );
   const enrichedAudits = auditLogs.map((a) => ({
     ...a,
     actorName:
       a.changedById === LOCAL_ADMIN_ACTOR_ID
         ? LOCAL_ADMIN_DISPLAY_NAME
         : a.changedById
-          ? (picNameById.get(a.changedById) ?? a.changedById)
+          ? (userNameById.get(a.changedById) ??
+            picNameById.get(a.changedById) ??
+            a.changedById)
           : a.source === "WEB"
             ? LOCAL_ADMIN_DISPLAY_NAME
             : "System / Excel",

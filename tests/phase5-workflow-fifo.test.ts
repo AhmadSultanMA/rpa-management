@@ -1,6 +1,4 @@
-import { execSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import {
   BotStatus,
@@ -14,7 +12,8 @@ import {
   TaskStatus,
 } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { __setPrismaClientForTests, resolvePrismaClient } from "@/lib/prisma";
+import { resolvePrismaClient } from "@/lib/prisma";
+import { setupPostgresTestDb, TEST_ADMIN_USER } from "./helpers/postgres-test-db";
 import {
   getDashboardData,
   getFleetReportsData,
@@ -44,7 +43,6 @@ import {
   updateProjectReferenceAction,
 } from "@/server/actions/project-actions";
 import { parseLegacyInterconnections } from "@/server/excel/normalize/interconnections";
-import { LOCAL_ADMIN_ACTOR_ID } from "@/server/services/active-pic";
 import {
   createTaskAction,
   updateTaskAction,
@@ -60,28 +58,22 @@ import { utcDate } from "@/server/excel/normalize/dates";
 const EXCEL_PATH = path.resolve(process.cwd(), "excel/rpa-management.xlsx");
 
 describe("Phase 5 — 1 Project/1 PIC Auto-Sync & Unified FIFO 24h Robot Timeline", () => {
-  let tmpDir: string;
+  let cleanupDb: (() => Promise<void>) | undefined;
   let prisma: PrismaClient;
   const refDate = utcDate(2026, 12, 6)!;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpa-phase5-fifo-"));
-    const dbUrl = `file:${path.join(tmpDir, "phase5.db")}`;
-    execSync("npx prisma migrate deploy", {
-      cwd: process.cwd(),
-      env: { ...process.env, DATABASE_URL: dbUrl },
-      stdio: "pipe",
+    const handle = await setupPostgresTestDb("phase5", {
+      bindGlobalClient: true,
+      bindAdminSession: true,
     });
-    prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
-    __setPrismaClientForTests(prisma);
+    prisma = handle.prisma;
+    cleanupDb = handle.cleanup;
     await importWorkbookFromFile(prisma, EXCEL_PATH, { referenceDate: refDate });
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect();
-    if (tmpDir && fs.existsSync(tmpDir)) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    await cleanupDb?.();
   });
 
   it("enforces 1 Project — 1 PIC — Many Tasks, auto-syncs Task -> PIC Timeline, and computes progress from status without slider", async () => {
@@ -390,7 +382,7 @@ describe("Phase 5 — 1 Project/1 PIC Auto-Sync & Unified FIFO 24h Robot Timelin
       where: { entityType: "ProjectReference" },
     });
     expect(refAudits.length).toBeGreaterThanOrEqual(3);
-    expect(refAudits.every((a) => a.changedById === LOCAL_ADMIN_ACTOR_ID)).toBe(true);
+    expect(refAudits.every((a) => a.changedById === TEST_ADMIN_USER.id)).toBe(true);
 
     // Regression: getProjectsData & getProjectDetailData succeed and stale pre-migration Prisma singleton is replaced
     const listData = await getProjectsData({});
@@ -496,7 +488,7 @@ describe("Phase 5 — 1 Project/1 PIC Auto-Sync & Unified FIFO 24h Robot Timelin
       where: { entityType: "ProjectInterconnection" },
     });
     expect(connAudits.length).toBeGreaterThanOrEqual(3);
-    expect(connAudits.every((a) => a.changedById === LOCAL_ADMIN_ACTOR_ID)).toBe(
+    expect(connAudits.every((a) => a.changedById === TEST_ADMIN_USER.id)).toBe(
       true,
     );
   });

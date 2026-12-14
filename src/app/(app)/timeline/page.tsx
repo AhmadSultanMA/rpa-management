@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { TimelineWorkspace } from "@/components/timeline/timeline-workspace";
 import { parseGlobalFilters } from "@/lib/filters";
+import { enforceRouteAccess } from "@/lib/rbac-server";
 import { getTimelineData } from "@/server/services/queries";
 
 async function TimelineContent({
@@ -10,6 +11,7 @@ async function TimelineContent({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await connection();
+  await enforceRouteAccess("/timeline");
   const filters = parseGlobalFilters(await searchParams);
   const data = await getTimelineData(filters);
 

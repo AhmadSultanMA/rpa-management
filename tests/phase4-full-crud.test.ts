@@ -1,6 +1,4 @@
-import { execSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import {
   AuditAction,
@@ -17,7 +15,8 @@ import {
   ServerRole,
 } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { __setPrismaClientForTests } from "@/lib/prisma";
+import { __setSessionUserForTests } from "@/lib/auth";
+import { setupPostgresTestDb, TEST_ADMIN_USER } from "./helpers/postgres-test-db";
 import {
   createLicenseAction,
   createServerAction,
@@ -54,41 +53,39 @@ import {
 const EXCEL_PATH = path.resolve(process.cwd(), "excel/rpa-management.xlsx");
 
 describe("Phase 4 — Full 6-Entity CRUD, Local Admin Audit & Capacity Guards", () => {
-  let tmpDir: string;
+  let cleanupDb: (() => Promise<void>) | undefined;
   let prisma: PrismaClient;
   const refDate = utcDate(2026, 12, 6)!;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpa-phase4-crud-"));
-    const dbUrl = `file:${path.join(tmpDir, "phase4.db")}`;
-    execSync("npx prisma migrate deploy", {
-      cwd: process.cwd(),
-      env: { ...process.env, DATABASE_URL: dbUrl },
-      stdio: "pipe",
+    const handle = await setupPostgresTestDb("phase4", {
+      bindGlobalClient: true,
+      bindAdminSession: true,
     });
-    prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
-    __setPrismaClientForTests(prisma);
+    prisma = handle.prisma;
+    cleanupDb = handle.cleanup;
     await importWorkbookFromFile(prisma, EXCEL_PATH, { referenceDate: refDate });
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect();
-    if (tmpDir && fs.existsSync(tmpDir)) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    await cleanupDb?.();
   });
 
-  it("removes the Acting-as switcher from TopNavbar and resolves a consistent Local Admin audit actor", async () => {
+  it("removes the Acting-as switcher from TopNavbar and resolves logged-in user (with Local Admin CLI fallback) for audit actor", async () => {
     const navbarSrc = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/layout/top-navbar.tsx"),
       "utf8",
     );
     expect(navbarSrc).not.toContain("Acting as:");
     expect(navbarSrc).not.toContain("setActivePicAction");
-    expect(navbarSrc).toContain("Local Admin");
+    expect(navbarSrc).toContain("Logout");
 
     const actor = await getActivePicId();
-    expect(actor).toBe(LOCAL_ADMIN_ACTOR_ID);
+    expect(actor).toBe(TEST_ADMIN_USER.id);
+
+    __setSessionUserForTests(null);
+    expect(await getActivePicId()).toBe(LOCAL_ADMIN_ACTOR_ID);
+    __setSessionUserForTests(TEST_ADMIN_USER);
   });
 
   it("supports PIC Directory CRUD, soft-deactivation, conditional delete blockers, and Excel re-import preservation", async () => {
@@ -160,7 +157,7 @@ describe("Phase 4 — Full 6-Entity CRUD, Local Admin Audit & Capacity Guards", 
       where: { entityType: "Pic", entityId: picId },
     });
     expect(picAudits.length).toBeGreaterThanOrEqual(3); // CREATE, UPDATEs, DELETE
-    expect(picAudits.every((a) => a.changedById === LOCAL_ADMIN_ACTOR_ID)).toBe(true);
+    expect(picAudits.every((a) => a.changedById === TEST_ADMIN_USER.id)).toBe(true);
     expect(picAudits.every((a) => a.source === ChangeSource.WEB)).toBe(true);
   });
 
@@ -458,7 +455,7 @@ describe("Phase 4 — Full 6-Entity CRUD, Local Admin Audit & Capacity Guards", 
       },
     });
     expect(projDelAudit).not.toBeNull();
-    expect(projDelAudit?.changedById).toBe(LOCAL_ADMIN_ACTOR_ID);
+    expect(projDelAudit?.changedById).toBe(TEST_ADMIN_USER.id);
 
     // Cleanup dedicated server
     const cleanupSrv = await deleteServerAction(serverId);

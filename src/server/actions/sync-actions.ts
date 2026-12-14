@@ -11,6 +11,7 @@ import {
 import { safeRevalidatePath } from "@/lib/revalidate";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { authorizeAdmin } from "@/lib/rbac-server";
 import {
   ImportExecutionResult,
   importWorkbookFromBuffer,
@@ -24,6 +25,8 @@ import type { ActionResult } from "./project-actions";
 export async function uploadExcelAction(
   formData: FormData,
 ): Promise<ActionResult<ImportExecutionResult>> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
   try {
     const file = formData.get("file");
     const dryRun = formData.get("dryRun") === "true";
@@ -67,6 +70,8 @@ export async function resolveConflictAction(
   conflictId: string,
   resolution: "ACCEPT_EXCEL" | "KEEP_WEB",
 ): Promise<ActionResult> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = resolveConflictSchema.safeParse({ conflictId, resolution });
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid conflict resolution" };
@@ -134,6 +139,8 @@ const phaseWeightsSchema = z.object({
 export async function updatePhaseWeightsAction(
   raw: z.input<typeof phaseWeightsSchema>,
 ): Promise<ActionResult> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = phaseWeightsSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid weights" };
@@ -170,6 +177,8 @@ const capacityTiersSchema = z.array(
 export async function updateCapacityTiersAction(
   raw: z.input<typeof capacityTiersSchema>,
 ): Promise<ActionResult> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = capacityTiersSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid capacity tiers" };
@@ -204,6 +213,8 @@ export async function addPicAliasAction(
   picId: string,
   aliasRaw: string,
 ): Promise<ActionResult> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = aliasInputSchema.safeParse({ ownerId: picId, aliasRaw });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid alias" };
   const alias = normKey(parsed.data.aliasRaw);
@@ -229,6 +240,8 @@ export async function addPicAliasAction(
 }
 
 export async function deletePicAliasAction(id: string): Promise<ActionResult> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
   if (!id) return { ok: false, error: "Invalid alias ID" };
   await withAudit(async (tx) => {
     const before = await tx.picAlias.findUnique({ where: { id } });
@@ -252,6 +265,8 @@ export async function addProjectAliasAction(
   projectId: string,
   aliasRaw: string,
 ): Promise<ActionResult> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = aliasInputSchema.safeParse({ ownerId: projectId, aliasRaw });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid alias" };
   const alias = normKey(parsed.data.aliasRaw);
@@ -277,6 +292,8 @@ export async function addProjectAliasAction(
 }
 
 export async function deleteProjectAliasAction(id: string): Promise<ActionResult> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
   if (!id) return { ok: false, error: "Invalid alias ID" };
   await withAudit(async (tx) => {
     const before = await tx.projectAlias.findUnique({ where: { id } });

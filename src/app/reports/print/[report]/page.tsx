@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { PrintToolbar } from "@/components/reports/print-toolbar";
 import { parseGlobalFilters } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
+import { enforceRouteAccess } from "@/lib/rbac-server";
 import { ENV_LABELS, LIFECYCLE_META } from "@/lib/tokens";
 import { todayUtc, toIsoDate } from "@/server/excel/normalize/dates";
 import { buildComplianceReportData } from "@/server/export/compliance-report";
@@ -27,6 +28,7 @@ async function ReportBody({
 }) {
   await connection();
   const { report } = await params;
+  await enforceRouteAccess(`/reports/print/${report}`);
   const sp = await searchParams;
 
   if (report === "weekly-digest") {

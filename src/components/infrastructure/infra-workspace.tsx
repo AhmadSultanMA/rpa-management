@@ -69,7 +69,9 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import type { SessionUser } from "@/lib/auth";
 import { formatMinuteWib } from "@/lib/format";
+import { canManageInfraMaster, canMutateRobots } from "@/lib/rbac";
 import { BOT_STATUS_META, ENV_LABELS } from "@/lib/tokens";
 import {
   createLicenseAction,
@@ -243,6 +245,7 @@ export function InfraWorkspace({
   botProjects,
   eligibleBotServers,
   selectableBotLicenses,
+  currentUser = null,
 }: {
   servers: ServerCardDto[];
   licenses: LicenseRowDto[];
@@ -270,7 +273,10 @@ export function InfraWorkspace({
     serverId: string | null;
     serverHostname: string | null;
   }>;
+  currentUser?: SessionUser | null;
 }) {
+  const canEditBots = canMutateRobots(currentUser);
+  const canEditInfra = canManageInfraMaster(currentUser);
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [expandedBotServers, setExpandedBotServers] = useState<Set<string>>(
@@ -789,10 +795,12 @@ export function InfraWorkspace({
               ))}
             </div>
 
-            <Button size="sm" onClick={openCreateServer}>
-              <PlusIcon className="size-4" />
-              Add Server Node
-            </Button>
+            {canEditInfra && (
+              <Button size="sm" onClick={openCreateServer}>
+                <PlusIcon className="size-4" />
+                Add Server Node
+              </Button>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -855,7 +863,7 @@ export function InfraWorkspace({
                       <select
                         aria-label={`Node status for ${srv.hostname}`}
                         value={srv.status}
-                        disabled={isPending}
+                        disabled={!canEditInfra || isPending}
                         onChange={(e) => {
                           const next = e.target.value as NodeStatus;
                           startTransition(async () => {
@@ -863,7 +871,7 @@ export function InfraWorkspace({
                             toast.success(`Server ${srv.hostname} set to ${next}`);
                           });
                         }}
-                        className="h-6 rounded border bg-background px-1 text-[11px]"
+                        className="h-6 rounded border bg-background px-1 text-[11px] disabled:opacity-60"
                       >
                         {NODE_STATUSES.map((st) => (
                           <option key={st} value={st}>
@@ -871,22 +879,26 @@ export function InfraWorkspace({
                           </option>
                         ))}
                       </select>
-                      <Button
-                        size="icon-xs"
-                        variant="ghost"
-                        onClick={() => openEditServer(srv)}
-                        aria-label={`Edit ${srv.hostname}`}
-                      >
-                        <PencilIcon className="size-3 text-muted-foreground hover:text-foreground" />
-                      </Button>
-                      <Button
-                        size="icon-xs"
-                        variant="ghost"
-                        onClick={() => setDeleteServerTarget(srv)}
-                        aria-label={`Delete ${srv.hostname}`}
-                      >
-                        <Trash2Icon className="size-3 text-muted-foreground hover:text-rose-600" />
-                      </Button>
+                      {canEditInfra && (
+                        <>
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            onClick={() => openEditServer(srv)}
+                            aria-label={`Edit ${srv.hostname}`}
+                          >
+                            <PencilIcon className="size-3 text-muted-foreground hover:text-foreground" />
+                          </Button>
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            onClick={() => setDeleteServerTarget(srv)}
+                            aria-label={`Delete ${srv.hostname}`}
+                          >
+                            <Trash2Icon className="size-3 text-muted-foreground hover:text-rose-600" />
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -932,10 +944,12 @@ export function InfraWorkspace({
                 <ChevronsDownUpIcon className="size-3.5" />
                 Collapse All
               </Button>
-              <Button size="sm" onClick={() => openCreateBot()}>
-                <PlusIcon className="size-4" />
-                Register Bot Job
-              </Button>
+              {canEditBots && (
+                <Button size="sm" onClick={() => openCreateBot()}>
+                  <PlusIcon className="size-4" />
+                  Register Bot Job
+                </Button>
+              )}
             </div>
           </div>
 
@@ -985,17 +999,19 @@ export function InfraWorkspace({
                           Free: <strong>{tl.freeMinutes}m</strong> ({tl.freePct24h}%)
                         </span>
                         <CapacityLevelBadge level={srv.capacity.level} />
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openCreateBot(srv.id);
-                          }}
-                          onKeyDown={(e) => e.stopPropagation()}
-                        >
-                          <PlusIcon className="size-3" /> Add Job
-                        </Button>
+                        {canEditBots && (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openCreateBot(srv.id);
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                          >
+                            <PlusIcon className="size-3" /> Add Job
+                          </Button>
+                        )}
                       </div>
                     </div>
                   </CardHeader>
@@ -1072,27 +1088,31 @@ export function InfraWorkspace({
                                       if (!rawBot) return null;
                                       return (
                                         <>
-                                          <Button
-                                            size="icon-xs"
-                                            variant="ghost"
-                                            onClick={() => openEditBot(srv, rawBot)}
-                                            aria-label={`Edit bot ${rawBot.robotName}`}
-                                          >
-                                            <PencilIcon className="size-3 text-muted-foreground hover:text-foreground" />
-                                          </Button>
-                                          <Button
-                                            size="icon-xs"
-                                            variant="ghost"
-                                            onClick={() =>
-                                              setDeleteBotTarget({
-                                                ...rawBot,
-                                                serverIp: srv.ipAddress,
-                                              })
-                                            }
-                                            aria-label={`Delete bot ${rawBot.robotName}`}
-                                          >
-                                            <Trash2Icon className="size-3 text-muted-foreground hover:text-rose-600" />
-                                          </Button>
+                                          {canEditBots && (
+                                            <Button
+                                              size="icon-xs"
+                                              variant="ghost"
+                                              onClick={() => openEditBot(srv, rawBot)}
+                                              aria-label={`Edit bot ${rawBot.robotName}`}
+                                            >
+                                              <PencilIcon className="size-3 text-muted-foreground hover:text-foreground" />
+                                            </Button>
+                                          )}
+                                          {canEditInfra && (
+                                            <Button
+                                              size="icon-xs"
+                                              variant="ghost"
+                                              onClick={() =>
+                                                setDeleteBotTarget({
+                                                  ...rawBot,
+                                                  serverIp: srv.ipAddress,
+                                                })
+                                              }
+                                              aria-label={`Delete bot ${rawBot.robotName}`}
+                                            >
+                                              <Trash2Icon className="size-3 text-muted-foreground hover:text-rose-600" />
+                                            </Button>
+                                          )}
                                         </>
                                       );
                                     })()}
@@ -1148,10 +1168,12 @@ export function InfraWorkspace({
             <p className="text-xs text-muted-foreground">
               Inline expiry edits &amp; full license management automatically trigger Capacity Guard compliance evaluation.
             </p>
-            <Button size="sm" onClick={openCreateLicense}>
-              <PlusIcon className="size-4" />
-              Add License
-            </Button>
+            {canEditInfra && (
+              <Button size="sm" onClick={openCreateLicense}>
+                <PlusIcon className="size-4" />
+                Add License
+              </Button>
+            )}
           </div>
 
           <div className="overflow-hidden rounded-xl border bg-card">
@@ -1163,10 +1185,12 @@ export function InfraWorkspace({
                   <TableHead className="text-xs">Bound Host / IP</TableHead>
                   <TableHead className="text-xs">Account</TableHead>
                   <TableHead className="text-xs">
-                    Expiry Date (Editable)
+                    {canEditInfra ? "Expiry Date (Editable)" : "Expiry Date"}
                   </TableHead>
                   <TableHead className="text-xs">Compliance Status</TableHead>
-                  <TableHead className="text-right text-xs">Actions</TableHead>
+                  {canEditInfra && (
+                    <TableHead className="text-right text-xs">Actions</TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1192,9 +1216,10 @@ export function InfraWorkspace({
                         type="date"
                         defaultValue={lic.expiryDate ?? ""}
                         key={`lic-${lic.id}-${lic.expiryDate}`}
-                        disabled={isPending}
+                        disabled={!canEditInfra || isPending}
                         aria-label={`Expiry date for ${lic.licenseCode}`}
                         onBlur={(e) => {
+                          if (!canEditInfra) return;
                           const next = e.target.value || null;
                           if (next !== lic.expiryDate) {
                             startTransition(async () => {
@@ -1212,7 +1237,7 @@ export function InfraWorkspace({
                             });
                           }
                         }}
-                        className="h-7 rounded border bg-background px-2 font-mono text-xs tabular-nums"
+                        className="h-7 rounded border bg-background px-2 font-mono text-xs tabular-nums disabled:opacity-70"
                       />
                     </TableCell>
                     <TableCell className="py-2">
@@ -1225,28 +1250,30 @@ export function InfraWorkspace({
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="py-2 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          disabled={isPending}
-                          onClick={() => openEditLicense(lic)}
-                        >
-                          <PencilIcon className="size-3" />
-                          Edit
-                        </Button>
-                        <Button
-                          size="icon-xs"
-                          variant="ghost"
-                          disabled={isPending}
-                          onClick={() => setDeleteLicenseTarget(lic)}
-                          aria-label={`Delete license ${lic.licenseCode}`}
-                        >
-                          <Trash2Icon className="size-3.5 text-muted-foreground hover:text-rose-600" />
-                        </Button>
-                      </div>
-                    </TableCell>
+                    {canEditInfra && (
+                      <TableCell className="py-2 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={isPending}
+                            onClick={() => openEditLicense(lic)}
+                          >
+                            <PencilIcon className="size-3" />
+                            Edit
+                          </Button>
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            disabled={isPending}
+                            onClick={() => setDeleteLicenseTarget(lic)}
+                            aria-label={`Delete license ${lic.licenseCode}`}
+                          >
+                            <Trash2Icon className="size-3.5 text-muted-foreground hover:text-rose-600" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
@@ -1260,10 +1287,12 @@ export function InfraWorkspace({
             <p className="text-xs text-muted-foreground">
               Operational SFTP/FTP endpoint registry. Usernames &amp; passwords are strictly excluded by governance policy.
             </p>
-            <Button size="sm" onClick={openCreateSftp}>
-              <PlusIcon className="size-4" />
-              Add SFTP Endpoint
-            </Button>
+            {canEditInfra && (
+              <Button size="sm" onClick={openCreateSftp}>
+                <PlusIcon className="size-4" />
+                Add SFTP Endpoint
+              </Button>
+            )}
           </div>
 
           <div className="overflow-hidden rounded-xl border bg-card">
@@ -1274,14 +1303,16 @@ export function InfraWorkspace({
                   <TableHead className="text-xs">Port</TableHead>
                   <TableHead className="text-xs">Protocol Type</TableHead>
                   <TableHead className="text-xs">Description</TableHead>
-                  <TableHead className="text-right text-xs">Actions</TableHead>
+                  {canEditInfra && (
+                    <TableHead className="text-right text-xs">Actions</TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {sftpEndpoints.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={5}
+                      colSpan={canEditInfra ? 5 : 4}
                       className="py-8 text-center text-xs text-muted-foreground"
                     >
                       No SFTP endpoints registered yet.
@@ -1304,28 +1335,30 @@ export function InfraWorkspace({
                       <TableCell className="py-2 text-xs text-muted-foreground">
                         {ep.description ?? "—"}
                       </TableCell>
-                      <TableCell className="py-2 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            disabled={isPending}
-                            onClick={() => openEditSftp(ep)}
-                          >
-                            <PencilIcon className="size-3" />
-                            Edit
-                          </Button>
-                          <Button
-                            size="icon-xs"
-                            variant="ghost"
-                            disabled={isPending}
-                            onClick={() => setDeleteSftpTarget(ep)}
-                            aria-label={`Delete endpoint ${ep.host}`}
-                          >
-                            <Trash2Icon className="size-3.5 text-muted-foreground hover:text-rose-600" />
-                          </Button>
-                        </div>
-                      </TableCell>
+                      {canEditInfra && (
+                        <TableCell className="py-2 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              disabled={isPending}
+                              onClick={() => openEditSftp(ep)}
+                            >
+                              <PencilIcon className="size-3" />
+                              Edit
+                            </Button>
+                            <Button
+                              size="icon-xs"
+                              variant="ghost"
+                              disabled={isPending}
+                              onClick={() => setDeleteSftpTarget(ep)}
+                              aria-label={`Delete endpoint ${ep.host}`}
+                            >
+                              <Trash2Icon className="size-3.5 text-muted-foreground hover:text-rose-600" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      )}
                     </TableRow>
                   ))
                 )}
@@ -1354,20 +1387,24 @@ export function InfraWorkspace({
                     {selectedServer.ipAddress}
                   </span>
                   <CapacityLevelBadge level={selectedServer.capacity.level} />
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => openEditServer(selectedServer)}
-                  >
-                    <PencilIcon className="size-3" /> Edit Specs
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => setDeleteServerTarget(selectedServer)}
-                  >
-                    <Trash2Icon className="size-3 text-rose-500" /> Delete
-                  </Button>
+                  {canEditInfra && (
+                    <>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => openEditServer(selectedServer)}
+                      >
+                        <PencilIcon className="size-3" /> Edit Specs
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => setDeleteServerTarget(selectedServer)}
+                      >
+                        <Trash2Icon className="size-3 text-rose-500" /> Delete
+                      </Button>
+                    </>
+                  )}
                 </div>
                 <SheetTitle className="text-base font-semibold">
                   {selectedServer.displayName} ({selectedServer.hostname})
@@ -1436,13 +1473,15 @@ export function InfraWorkspace({
                   <h3 className="text-xs font-semibold">
                     Assigned Robot Jobs ({selectedServer.robots.length})
                   </h3>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => openCreateBot(selectedServer.id)}
-                  >
-                    <PlusIcon className="size-3" /> Register Bot Job
-                  </Button>
+                  {canEditBots && (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => openCreateBot(selectedServer.id)}
+                    >
+                      <PlusIcon className="size-3" /> Register Bot Job
+                    </Button>
+                  )}
                 </div>
                 {selectedServer.robots.length === 0 ? (
                   <p className="rounded-lg border p-3 text-xs text-muted-foreground">
@@ -1458,48 +1497,54 @@ export function InfraWorkspace({
                         <span className="font-medium">{r.robotName}</span>
                         <div className="flex items-center gap-1.5">
                           <BotStatusBadge status={r.operationalStatus} />
-                          <select
-                            aria-label={`Status for ${r.robotName}`}
-                            value={r.operationalStatus}
-                            disabled={isPending}
-                            onChange={(e) => {
-                              const next = e.target.value as BotStatus;
-                              startTransition(async () => {
-                                await updateRobotStatusAction(r.id, next);
-                                toast.success("Bot status updated");
-                              });
-                            }}
-                            className="h-6 rounded border bg-background px-1 text-[10px]"
-                          >
-                            {(Object.keys(BOT_STATUS_META) as BotStatus[]).map(
-                              (st) => (
-                                <option key={st} value={st}>
-                                  {st}
-                                </option>
-                              ),
-                            )}
-                          </select>
-                          <Button
-                            size="icon-xs"
-                            variant="ghost"
-                            onClick={() => openEditBot(selectedServer, r)}
-                            aria-label={`Edit ${r.robotName}`}
-                          >
-                            <PencilIcon className="size-3" />
-                          </Button>
-                          <Button
-                            size="icon-xs"
-                            variant="ghost"
-                            onClick={() =>
-                              setDeleteBotTarget({
-                                ...r,
-                                serverIp: selectedServer.ipAddress,
-                              })
-                            }
-                            aria-label={`Delete ${r.robotName}`}
-                          >
-                            <Trash2Icon className="size-3 text-rose-500" />
-                          </Button>
+                          {canEditBots && (
+                            <>
+                              <select
+                                aria-label={`Status for ${r.robotName}`}
+                                value={r.operationalStatus}
+                                disabled={isPending}
+                                onChange={(e) => {
+                                  const next = e.target.value as BotStatus;
+                                  startTransition(async () => {
+                                    await updateRobotStatusAction(r.id, next);
+                                    toast.success("Bot status updated");
+                                  });
+                                }}
+                                className="h-6 rounded border bg-background px-1 text-[10px]"
+                              >
+                                {(Object.keys(BOT_STATUS_META) as BotStatus[]).map(
+                                  (st) => (
+                                    <option key={st} value={st}>
+                                      {st}
+                                    </option>
+                                  ),
+                                )}
+                              </select>
+                              <Button
+                                size="icon-xs"
+                                variant="ghost"
+                                onClick={() => openEditBot(selectedServer, r)}
+                                aria-label={`Edit ${r.robotName}`}
+                              >
+                                <PencilIcon className="size-3" />
+                              </Button>
+                            </>
+                          )}
+                          {canEditInfra && (
+                            <Button
+                              size="icon-xs"
+                              variant="ghost"
+                              onClick={() =>
+                                setDeleteBotTarget({
+                                  ...r,
+                                  serverIp: selectedServer.ipAddress,
+                                })
+                              }
+                              aria-label={`Delete ${r.robotName}`}
+                            >
+                              <Trash2Icon className="size-3 text-rose-500" />
+                            </Button>
+                          )}
                         </div>
                       </div>
                       <div className="text-[11px] text-muted-foreground">

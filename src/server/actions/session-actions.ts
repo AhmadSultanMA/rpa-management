@@ -1,10 +1,14 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { LOCAL_ADMIN_ACTOR_ID } from "../services/active-pic";
+import { safeRevalidatePath } from "@/lib/revalidate";
+import { getActivePicId } from "../services/active-pic";
 
-/** Kept as a safe no-op compatibility stub; Local Admin actor is resolved automatically. */
-export async function setActivePicAction(): Promise<{ ok: boolean; actorId: string }> {
-  revalidatePath("/", "layout");
-  return { ok: true, actorId: LOCAL_ADMIN_ACTOR_ID };
+/** Compatibility helper returning the currently authenticated user's audit actor ID. */
+export async function setActivePicAction(): Promise<{
+  ok: boolean;
+  actorId: string;
+}> {
+  const actorId = await getActivePicId();
+  safeRevalidatePath("/", "layout");
+  return { ok: true, actorId };
 }

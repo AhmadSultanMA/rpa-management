@@ -5,6 +5,7 @@ import {
   ProjectDetailDto,
   ProjectDetailWorkspace,
 } from "@/components/projects/project-detail-workspace";
+import { getCurrentUser } from "@/lib/auth";
 import { toIsoDate } from "@/server/excel/normalize/dates";
 import { getProjectDetailData } from "@/server/services/queries";
 
@@ -15,7 +16,10 @@ async function ProjectDetailContent({
 }) {
   await connection();
   const { id } = await params;
-  const data = await getProjectDetailData(id);
+  const [data, currentUser] = await Promise.all([
+    getProjectDetailData(id),
+    getCurrentUser(),
+  ]);
   if (!data) notFound();
 
   const { project, pics, todayIso } = data;
@@ -122,6 +126,7 @@ async function ProjectDetailContent({
   return (
     <ProjectDetailWorkspace
       project={dto}
+      currentUser={currentUser}
       pics={pics.map((p) => ({
         id: p.id,
         fullName: p.fullName,

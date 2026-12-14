@@ -1,6 +1,8 @@
 import { connection } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
 import { parseGlobalFilters } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
+import { isRouteAllowedForRole } from "@/lib/rbac";
 import { todayUtc, toIsoDate } from "@/server/excel/normalize/dates";
 import {
   buildComplianceReportData,
@@ -27,6 +29,16 @@ export async function GET(
 ) {
   await connection();
   const { report } = await context.params;
+  const user = await getCurrentUser();
+  if (!user) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!isRouteAllowedForRole(user.role, `/api/export/${report}`)) {
+    return Response.json(
+      { error: "Forbidden: insufficient role permissions" },
+      { status: 403 },
+    );
+  }
   const today = todayUtc();
   const dateSlug = toIsoDate(today) ?? "snapshot";
 

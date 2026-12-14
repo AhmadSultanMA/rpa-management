@@ -7,9 +7,15 @@ import {
   PhaseStatus,
   PhaseType,
   Priority,
+  UserRole,
 } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import {
+  ACCESS_DENIED_ADMIN_ONLY,
+  authorizeAdmin,
+  authorizeProjectEdit,
+} from "@/lib/rbac-server";
 import { safeRevalidatePath } from "@/lib/revalidate";
 import { normalizeDate } from "../excel/normalize/dates";
 import { formatInterconnectionsSummary } from "../excel/normalize/interconnections";
@@ -93,6 +99,9 @@ const createProjectSchema = z.object({
 export async function createProjectAction(
   raw: z.input<typeof createProjectSchema>,
 ): Promise<ActionResult<{ id: string }>> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
+
   const parsed = createProjectSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
@@ -271,6 +280,23 @@ export async function updateProjectAction(
   }
   const { id, ...patch } = parsed.data;
 
+  const existingProj = await prisma.project.findUnique({
+    where: { id },
+    select: { leadPicId: true },
+  });
+  if (!existingProj) {
+    return { ok: false, error: "Project not found" };
+  }
+  const guard = await authorizeProjectEdit(existingProj.leadPicId);
+  if (!guard.ok) return { ok: false, error: guard.error };
+  if (
+    guard.user.role === UserRole.OFFICER &&
+    patch.leadPicId !== undefined &&
+    (patch.leadPicId || null) !== existingProj.leadPicId
+  ) {
+    return { ok: false, error: ACCESS_DENIED_ADMIN_ONLY };
+  }
+
   await withAudit(async (tx) => {
     const before = await tx.project.findUniqueOrThrow({ where: { id } });
     const data: Record<string, unknown> = { manualWebOverride: true };
@@ -441,6 +467,14 @@ export async function createProjectReferenceAction(
   }
   const input = parsed.data;
 
+  const proj = await prisma.project.findUnique({
+    where: { id: input.projectId },
+    select: { leadPicId: true },
+  });
+  if (!proj) return { ok: false, error: "Project not found" };
+  const guard = await authorizeProjectEdit(proj.leadPicId);
+  if (!guard.ok) return { ok: false, error: guard.error };
+
   const created = await withAudit(async (tx) => {
     await tx.project.findUniqueOrThrow({ where: { id: input.projectId } });
     const count = await tx.projectReference.count({
@@ -487,6 +521,14 @@ export async function updateProjectReferenceAction(
   }
   const input = parsed.data;
 
+  const refTarget = await prisma.projectReference.findUnique({
+    where: { id: input.id },
+    include: { project: { select: { leadPicId: true } } },
+  });
+  if (!refTarget) return { ok: false, error: "Reference not found" };
+  const guard = await authorizeProjectEdit(refTarget.project.leadPicId);
+  if (!guard.ok) return { ok: false, error: guard.error };
+
   await withAudit(async (tx) => {
     const before = await tx.projectReference.findUniqueOrThrow({
       where: { id: input.id },
@@ -532,6 +574,14 @@ export async function deleteProjectReferenceAction(
     return { ok: false, error: "Invalid reference ID" };
   }
 
+  const refTarget = await prisma.projectReference.findUnique({
+    where: { id: parsed.data.id },
+    include: { project: { select: { leadPicId: true } } },
+  });
+  if (!refTarget) return { ok: false, error: "Reference not found" };
+  const guard = await authorizeProjectEdit(refTarget.project.leadPicId);
+  if (!guard.ok) return { ok: false, error: guard.error };
+
   await withAudit(async (tx) => {
     const before = await tx.projectReference.findUniqueOrThrow({
       where: { id: parsed.data.id },
@@ -574,6 +624,14 @@ export async function createProjectInterconnectionAction(
     };
   }
   const input = parsed.data;
+
+  const proj = await prisma.project.findUnique({
+    where: { id: input.projectId },
+    select: { leadPicId: true },
+  });
+  if (!proj) return { ok: false, error: "Project not found" };
+  const guard = await authorizeProjectEdit(proj.leadPicId);
+  if (!guard.ok) return { ok: false, error: guard.error };
 
   const created = await withAudit(async (tx) => {
     await tx.project.findUniqueOrThrow({ where: { id: input.projectId } });
@@ -635,6 +693,14 @@ export async function updateProjectInterconnectionAction(
   }
   const input = parsed.data;
 
+  const icTarget = await prisma.projectInterconnection.findUnique({
+    where: { id: input.id },
+    include: { project: { select: { leadPicId: true } } },
+  });
+  if (!icTarget) return { ok: false, error: "Interconnection not found" };
+  const guard = await authorizeProjectEdit(icTarget.project.leadPicId);
+  if (!guard.ok) return { ok: false, error: guard.error };
+
   await withAudit(async (tx) => {
     const before = await tx.projectInterconnection.findUniqueOrThrow({
       where: { id: input.id },
@@ -691,6 +757,14 @@ export async function deleteProjectInterconnectionAction(
     return { ok: false, error: "Invalid interconnection ID" };
   }
 
+  const icTarget = await prisma.projectInterconnection.findUnique({
+    where: { id: parsed.data.id },
+    include: { project: { select: { leadPicId: true } } },
+  });
+  if (!icTarget) return { ok: false, error: "Interconnection not found" };
+  const guard = await authorizeProjectEdit(icTarget.project.leadPicId);
+  if (!guard.ok) return { ok: false, error: guard.error };
+
   await withAudit(async (tx) => {
     const before = await tx.projectInterconnection.findUniqueOrThrow({
       where: { id: parsed.data.id },
@@ -744,6 +818,14 @@ export async function updateProjectPhaseAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid phase input" };
   }
   const { timelineId, ...patch } = parsed.data;
+
+  const tlTarget = await prisma.projectTimeline.findUnique({
+    where: { id: timelineId },
+    include: { project: { select: { leadPicId: true } } },
+  });
+  if (!tlTarget) return { ok: false, error: "Timeline phase not found" };
+  const guard = await authorizeProjectEdit(tlTarget.project.leadPicId);
+  if (!guard.ok) return { ok: false, error: guard.error };
 
   await withAudit(async (tx) => {
     const before = await tx.projectTimeline.findUniqueOrThrow({
@@ -814,6 +896,9 @@ const deleteProjectSchema = z.object({
 export async function deleteProjectAction(
   raw: z.input<typeof deleteProjectSchema> | string,
 ): Promise<ActionResult<{ deletedCounts: ProjectCascadedCounts }>> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
+
   const payload = typeof raw === "string" ? { id: raw } : raw;
   const parsed = deleteProjectSchema.safeParse(payload);
   if (!parsed.success) {

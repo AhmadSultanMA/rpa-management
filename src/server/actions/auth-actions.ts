@@ -8,6 +8,7 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getDefaultHomeRoute, isRouteAllowedForRole } from "@/lib/rbac";
 
 const loginSchema = z.object({
   username: z.string().trim().min(1, "Username wajib diisi").toLowerCase(),
@@ -72,7 +73,13 @@ export async function loginAction(
       picId: user.picId,
     });
 
-    return { ok: true, redirectTo: sanitizeNextPath(next) };
+    const candidate = sanitizeNextPath(next);
+    const candidatePathname = candidate.split("?")[0] || "/";
+    const redirectTo = isRouteAllowedForRole(user.role, candidatePathname)
+      ? candidate
+      : getDefaultHomeRoute(user.role);
+
+    return { ok: true, redirectTo };
   } catch (err) {
     console.error("[auth] Login error:", err);
     return {

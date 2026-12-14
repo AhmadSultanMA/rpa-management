@@ -5,6 +5,7 @@ import {
   TasksWorkspace,
 } from "@/components/tasks/tasks-workspace";
 import { parseGlobalFilters } from "@/lib/filters";
+import { enforceRouteAccess } from "@/lib/rbac-server";
 import { toIsoDate } from "@/server/excel/normalize/dates";
 import { getTasksData } from "@/server/services/queries";
 
@@ -14,6 +15,7 @@ async function TasksContent({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await connection();
+  await enforceRouteAccess("/tasks");
   const filters = parseGlobalFilters(await searchParams);
   const { tasks, projects } = await getTasksData(filters);
 

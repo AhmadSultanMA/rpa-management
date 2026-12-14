@@ -5,6 +5,7 @@ import {
   LicenseRowDto,
   ServerCardDto,
 } from "@/components/infrastructure/infra-workspace";
+import { getCurrentUser } from "@/lib/auth";
 import { parseGlobalFilters } from "@/lib/filters";
 import { toIsoDate } from "@/server/excel/normalize/dates";
 import { getInfrastructureData } from "@/server/services/queries";
@@ -15,7 +16,10 @@ async function InfraContent({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await connection();
-  const filters = parseGlobalFilters(await searchParams);
+  const [filters, currentUser] = await Promise.all([
+    searchParams.then(parseGlobalFilters),
+    getCurrentUser(),
+  ]);
   const {
     servers,
     licenses,
@@ -113,6 +117,7 @@ async function InfraContent({
         environment: s.environment,
       }))}
       selectableBotLicenses={selectableBotLicenses}
+      currentUser={currentUser}
     />
   );
 }

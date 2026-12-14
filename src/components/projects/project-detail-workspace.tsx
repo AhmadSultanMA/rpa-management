@@ -70,7 +70,13 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import type { SessionUser } from "@/lib/auth";
 import { formatMinuteWib } from "@/lib/format";
+import {
+  canCreateOrDeleteProject,
+  canEditProject,
+  canReassignProjectPic,
+} from "@/lib/rbac";
 import {
   CORE_ASP_PICS,
   LIFECYCLE_META,
@@ -200,14 +206,20 @@ export function ProjectDetailWorkspace({
   project,
   pics,
   todayIso,
+  currentUser = null,
 }: {
   project: ProjectDetailDto;
   pics: Array<{ id: string; fullName: string; team: string; role: string }>;
   todayIso: string;
+  currentUser?: SessionUser | null;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [deleteOpen, setDeleteOpen] = useState(false);
+
+  const canEdit = canEditProject(currentUser, project.leadPicId);
+  const canDelete = canCreateOrDeleteProject(currentUser);
+  const canChangePic = canReassignProjectPic(currentUser);
 
   // Overview full editable form state (syncs on save)
   const [ovName, setOvName] = useState(project.projectName);
@@ -424,7 +436,14 @@ export function ProjectDetailWorkspace({
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
-            {project.isUnregistered && (
+            {!canEdit && (
+              <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                {currentUser?.role === "REVIEWER"
+                  ? "Read-Only View (REVIEWER)"
+                  : `Read-Only — PIC: ${project.leadPicName ?? "Unassigned"}`}
+              </span>
+            )}
+            {canEdit && project.isUnregistered && (
               <Button
                 size="xs"
                 variant="outline"
@@ -435,7 +454,7 @@ export function ProjectDetailWorkspace({
                 Confirm in Master RPA
               </Button>
             )}
-            {project.recommendedStatus === "LIVE" && (
+            {canEdit && project.recommendedStatus === "LIVE" && (
               <Button
                 size="xs"
                 variant="outline"
@@ -446,15 +465,17 @@ export function ProjectDetailWorkspace({
                 Promote to Live
               </Button>
             )}
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={isPending}
-              onClick={() => setDeleteOpen(true)}
-            >
-              <Trash2Icon className="size-3 text-rose-500" />
-              Delete Project
-            </Button>
+            {canDelete && (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={isPending}
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2Icon className="size-3 text-rose-500" />
+                Delete Project
+              </Button>
+            )}
           </div>
         </div>
 
@@ -492,11 +513,11 @@ export function ProjectDetailWorkspace({
               <select
                 aria-label="Project PIC"
                 value={project.leadPicId ?? ""}
-                disabled={isPending}
+                disabled={!canChangePic || isPending}
                 onChange={(e) =>
                   patchProject({ leadPicId: e.target.value || null })
                 }
-                className="h-8 w-full rounded-lg border bg-background px-2 text-xs font-medium"
+                className="h-8 w-full rounded-lg border bg-background px-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <option value="">Unassigned</option>
                 {sortedPics.map((p) => (
@@ -513,13 +534,13 @@ export function ProjectDetailWorkspace({
               <select
                 aria-label="Lifecycle Status"
                 value={project.lifecycleStatus}
-                disabled={isPending}
+                disabled={!canEdit || isPending}
                 onChange={(e) =>
                   patchProject({
                     lifecycleStatus: e.target.value as LifecycleStatus,
                   })
                 }
-                className="h-8 w-full rounded-lg border bg-background px-2 text-xs"
+                className="h-8 w-full rounded-lg border bg-background px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {(Object.keys(LIFECYCLE_META) as LifecycleStatus[]).map((st) => (
                   <option key={st} value={st}>
@@ -535,11 +556,11 @@ export function ProjectDetailWorkspace({
               <select
                 aria-label="Priority"
                 value={project.priority}
-                disabled={isPending}
+                disabled={!canEdit || isPending}
                 onChange={(e) =>
                   patchProject({ priority: e.target.value as Priority })
                 }
-                className="h-8 w-full rounded-lg border bg-background px-2 text-xs"
+                className="h-8 w-full rounded-lg border bg-background px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {(Object.keys(PRIORITY_META) as Priority[]).map((pr) => (
                   <option key={pr} value={pr}>
@@ -556,7 +577,9 @@ export function ProjectDetailWorkspace({
                 type="date"
                 defaultValue={project.targetGoLiveDate ?? ""}
                 key={`golive-${project.id}-${project.targetGoLiveDate}`}
+                disabled={!canEdit || isPending}
                 onBlur={(e) => {
+                  if (!canEdit) return;
                   const next = e.target.value || null;
                   if (next !== project.targetGoLiveDate) {
                     patchProject({ targetGoLiveDate: next });
@@ -598,62 +621,64 @@ export function ProjectDetailWorkspace({
             </div>
           </div>
 
-          <form
-            onSubmit={handleCreateTask}
-            className="grid gap-2 rounded-xl border bg-card p-3 sm:grid-cols-12"
-          >
-            <Input
-              required
-              value={taskTitle}
-              onChange={(e) => setTaskTitle(e.target.value)}
-              placeholder="New task activity for project PIC..."
-              className="h-8 text-xs sm:col-span-4"
-            />
-            <select
-              aria-label="Task Stage"
-              value={taskStage}
-              onChange={(e) => setTaskStage(e.target.value as LifecycleStatus)}
-              className="h-8 rounded-lg border bg-background px-2 text-xs sm:col-span-2"
+          {canEdit && (
+            <form
+              onSubmit={handleCreateTask}
+              className="grid gap-2 rounded-xl border bg-card p-3 sm:grid-cols-12"
             >
-              <option value="DEVELOPMENT">Development</option>
-              <option value="SIT_UAT">SIT &amp; UAT</option>
-            </select>
-            <select
-              aria-label="Task Status"
-              value={taskStatus}
-              onChange={(e) => setTaskStatus(e.target.value as TaskStatus)}
-              className="h-8 rounded-lg border bg-background px-2 text-xs sm:col-span-2"
-            >
-              {(Object.keys(TASK_STATUS_META) as TaskStatus[]).map((st) => (
-                <option key={st} value={st}>
-                  {TASK_STATUS_META[st].label}
-                </option>
-              ))}
-            </select>
-            <Input
-              type="date"
-              value={taskStart}
-              onChange={(e) => setTaskStart(e.target.value)}
-              title="Start Date"
-              className="h-8 font-mono text-xs sm:col-span-1"
-            />
-            <Input
-              type="date"
-              value={taskDue}
-              onChange={(e) => setTaskDue(e.target.value)}
-              title="Target Date"
-              className="h-8 font-mono text-xs sm:col-span-2"
-            />
-            <Button
-              type="submit"
-              size="sm"
-              disabled={isPending}
-              className="h-8 sm:col-span-1"
-            >
-              <PlusIcon className="size-3.5" />
-              Add
-            </Button>
-          </form>
+              <Input
+                required
+                value={taskTitle}
+                onChange={(e) => setTaskTitle(e.target.value)}
+                placeholder="New task activity for project PIC..."
+                className="h-8 text-xs sm:col-span-4"
+              />
+              <select
+                aria-label="Task Stage"
+                value={taskStage}
+                onChange={(e) => setTaskStage(e.target.value as LifecycleStatus)}
+                className="h-8 rounded-lg border bg-background px-2 text-xs sm:col-span-2"
+              >
+                <option value="DEVELOPMENT">Development</option>
+                <option value="SIT_UAT">SIT &amp; UAT</option>
+              </select>
+              <select
+                aria-label="Task Status"
+                value={taskStatus}
+                onChange={(e) => setTaskStatus(e.target.value as TaskStatus)}
+                className="h-8 rounded-lg border bg-background px-2 text-xs sm:col-span-2"
+              >
+                {(Object.keys(TASK_STATUS_META) as TaskStatus[]).map((st) => (
+                  <option key={st} value={st}>
+                    {TASK_STATUS_META[st].label}
+                  </option>
+                ))}
+              </select>
+              <Input
+                type="date"
+                value={taskStart}
+                onChange={(e) => setTaskStart(e.target.value)}
+                title="Start Date"
+                className="h-8 font-mono text-xs sm:col-span-1"
+              />
+              <Input
+                type="date"
+                value={taskDue}
+                onChange={(e) => setTaskDue(e.target.value)}
+                title="Target Date"
+                className="h-8 font-mono text-xs sm:col-span-2"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isPending}
+                className="h-8 sm:col-span-1"
+              >
+                <PlusIcon className="size-3.5" />
+                Add
+              </Button>
+            </form>
+          )}
 
           <div className="overflow-hidden rounded-xl border bg-card">
             <Table>
@@ -685,11 +710,12 @@ export function ProjectDetailWorkspace({
                           type="text"
                           defaultValue={t.taskTitle}
                           key={`title-${t.id}-${t.taskTitle}`}
-                          disabled={isPending}
+                          disabled={!canEdit || isPending}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") (e.target as HTMLInputElement).blur();
                           }}
                           onBlur={(e) => {
+                            if (!canEdit) return;
                             const v = e.target.value.trim();
                             if (v.length >= 2 && v !== t.taskTitle) {
                               startTransition(async () => {
@@ -698,7 +724,7 @@ export function ProjectDetailWorkspace({
                               });
                             }
                           }}
-                          className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-xs font-medium outline-none hover:border-border focus:border-ring focus:bg-background"
+                          className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-xs font-medium outline-none hover:border-border focus:border-ring focus:bg-background disabled:hover:border-transparent"
                         />
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                           {t.isRebaselined && (
@@ -722,7 +748,7 @@ export function ProjectDetailWorkspace({
                         <select
                           aria-label={`Priority for ${t.taskTitle}`}
                           value={t.priority}
-                          disabled={isPending}
+                          disabled={!canEdit || isPending}
                           onChange={(e) => {
                             const next = e.target.value as Priority;
                             startTransition(async () => {
@@ -730,7 +756,7 @@ export function ProjectDetailWorkspace({
                               toast.success("Priority updated");
                             });
                           }}
-                          className="h-7 rounded border bg-background px-1.5 text-xs"
+                          className="h-7 rounded border bg-background px-1.5 text-xs disabled:opacity-60"
                         >
                           {(Object.keys(PRIORITY_META) as Priority[]).map((pr) => (
                             <option key={pr} value={pr}>
@@ -746,8 +772,9 @@ export function ProjectDetailWorkspace({
                             type="date"
                             defaultValue={t.startDate ?? ""}
                             key={`s-${t.id}-${t.startDate}`}
-                            disabled={isPending}
+                            disabled={!canEdit || isPending}
                             onBlur={(e) => {
+                              if (!canEdit) return;
                               const next = e.target.value || null;
                               if (next !== t.startDate) {
                                 startTransition(async () => {
@@ -756,15 +783,16 @@ export function ProjectDetailWorkspace({
                                 });
                               }
                             }}
-                            className="h-7 rounded border bg-background px-1.5 font-mono text-[11px]"
+                            className="h-7 rounded border bg-background px-1.5 font-mono text-[11px] disabled:opacity-60"
                           />
                           <span className="text-muted-foreground">→</span>
                           <input
                             type="date"
                             defaultValue={t.dueDate ?? ""}
                             key={`d-${t.id}-${t.dueDate}`}
-                            disabled={isPending}
+                            disabled={!canEdit || isPending}
                             onBlur={(e) => {
+                              if (!canEdit) return;
                               const next = e.target.value || null;
                               if (next !== t.dueDate) {
                                 startTransition(async () => {
@@ -773,7 +801,7 @@ export function ProjectDetailWorkspace({
                                 });
                               }
                             }}
-                            className="h-7 rounded border bg-background px-1.5 font-mono text-[11px]"
+                            className="h-7 rounded border bg-background px-1.5 font-mono text-[11px] disabled:opacity-60"
                           />
                         </div>
                       </TableCell>
@@ -781,43 +809,47 @@ export function ProjectDetailWorkspace({
                       <TableCell className="py-2">
                         <div className="flex items-center gap-2">
                           <TaskStatusBadge status={t.status} />
-                          <select
-                            aria-label={`Status for ${t.taskTitle}`}
-                            value={t.status}
-                            disabled={isPending}
-                            onChange={(e) => {
-                              const next = e.target.value as TaskStatus;
-                              startTransition(async () => {
-                                await updateTaskAction({ id: t.id, status: next });
-                                toast.success("Status & progress rolled up");
-                              });
-                            }}
-                            className="h-7 rounded border bg-background px-1.5 text-xs"
-                          >
-                            {(Object.keys(TASK_STATUS_META) as TaskStatus[]).map((st) => (
-                              <option key={st} value={st}>
-                                {TASK_STATUS_META[st].label}
-                              </option>
-                            ))}
-                          </select>
+                          {canEdit && (
+                            <select
+                              aria-label={`Status for ${t.taskTitle}`}
+                              value={t.status}
+                              disabled={isPending}
+                              onChange={(e) => {
+                                const next = e.target.value as TaskStatus;
+                                startTransition(async () => {
+                                  await updateTaskAction({ id: t.id, status: next });
+                                  toast.success("Status & progress rolled up");
+                                });
+                              }}
+                              className="h-7 rounded border bg-background px-1.5 text-xs"
+                            >
+                              {(Object.keys(TASK_STATUS_META) as TaskStatus[]).map((st) => (
+                                <option key={st} value={st}>
+                                  {TASK_STATUS_META[st].label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                         </div>
                       </TableCell>
 
                       <TableCell className="py-2 text-right">
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          disabled={isPending}
-                          onClick={() => {
-                            startTransition(async () => {
-                              await deleteTaskAction(t.id);
-                              toast.success("Task removed & timeline updated");
-                            });
-                          }}
-                          aria-label={`Delete ${t.taskTitle}`}
-                        >
-                          <Trash2Icon className="size-3.5 text-muted-foreground hover:text-rose-600" />
-                        </Button>
+                        {canEdit && (
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            disabled={isPending}
+                            onClick={() => {
+                              startTransition(async () => {
+                                await deleteTaskAction(t.id);
+                                toast.success("Task removed & timeline updated");
+                              });
+                            }}
+                            aria-label={`Delete ${t.taskTitle}`}
+                          >
+                            <Trash2Icon className="size-3.5 text-muted-foreground hover:text-rose-600" />
+                          </Button>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))
@@ -835,6 +867,7 @@ export function ProjectDetailWorkspace({
               rangeEnd={timelineData.rangeEnd}
               todayIso={todayIso}
               lanes={timelineData.lanes}
+              readOnly={!canEdit}
             />
           ) : (
             <Card>
@@ -870,7 +903,7 @@ export function ProjectDetailWorkspace({
                       <input
                         type="checkbox"
                         checked={ph.isApplicable}
-                        disabled={isPending}
+                        disabled={!canEdit || isPending}
                         onChange={(e) => {
                           const checked = e.target.checked;
                           startTransition(async () => {
@@ -896,7 +929,9 @@ export function ProjectDetailWorkspace({
                           type="date"
                           defaultValue={ph.startDate ?? ""}
                           key={`ps-${ph.id}-${ph.startDate}`}
+                          disabled={!canEdit || isPending}
                           onBlur={(e) => {
+                            if (!canEdit) return;
                             const next = e.target.value || null;
                             if (next !== ph.startDate) {
                               startTransition(async () => {
@@ -919,7 +954,9 @@ export function ProjectDetailWorkspace({
                           type="date"
                           defaultValue={ph.endDate ?? ""}
                           key={`pe-${ph.id}-${ph.endDate}`}
+                          disabled={!canEdit || isPending}
                           onBlur={(e) => {
+                            if (!canEdit) return;
                             const next = e.target.value || null;
                             if (next !== ph.endDate) {
                               startTransition(async () => {
@@ -940,7 +977,7 @@ export function ProjectDetailWorkspace({
                         </label>
                         <select
                           value={ph.phaseStatus}
-                          disabled={isPending}
+                          disabled={!canEdit || isPending}
                           onChange={(e) => {
                             const next = e.target.value as PhaseStatus;
                             startTransition(async () => {
@@ -951,7 +988,7 @@ export function ProjectDetailWorkspace({
                               toast.success("Phase status updated");
                             });
                           }}
-                          className="h-7 w-full rounded-md border bg-background px-1.5 text-xs"
+                          className="h-7 w-full rounded-md border bg-background px-1.5 text-xs disabled:opacity-60"
                         >
                           <option value="NONE">None</option>
                           <option value="ON_PROGRESS">On Progress</option>
@@ -970,8 +1007,10 @@ export function ProjectDetailWorkspace({
         {/* TAB 3: OVERVIEW (ALL USER-EDITABLE FIELDS + MULTI-REFERENCES) & LINKED BOTS */}
         <TabsContent value="overview" className="space-y-4 pt-3">
           <form
+            id="project-overview-form"
             onSubmit={(e) => {
               e.preventDefault();
+              if (!canEdit) return;
               startTransition(async () => {
                 const res = await updateProjectAction({
                   id: project.id,
@@ -1030,7 +1069,11 @@ export function ProjectDetailWorkspace({
                   </div>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-3 text-xs">
+              <CardContent>
+                <fieldset
+                  disabled={!canEdit || isPending}
+                  className="space-y-3 text-xs"
+                >
                 <div className="gap-2 grid grid-cols-2">
                   <div className="col-span-2 text-lg font-bold">Project Initiation</div>
 
@@ -1100,8 +1143,9 @@ export function ProjectDetailWorkspace({
                     </label>
                     <select
                       value={ovLeadPicId}
+                      disabled={!canChangePic}
                       onChange={(e) => setOvLeadPicId(e.target.value)}
-                      className="h-8 w-full rounded-lg border bg-background px-2 text-xs"
+                      className="h-8 w-full rounded-lg border bg-background px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <option value="">Unassigned</option>
                       {sortedPics.map((p) => (
@@ -1344,6 +1388,7 @@ export function ProjectDetailWorkspace({
                     ))}
                   </div>
                 </div>
+                </fieldset>
               </CardContent>
             </Card>
           </form>
@@ -1362,44 +1407,46 @@ export function ProjectDetailWorkspace({
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!newConnName.trim()) return;
-                    startTransition(async () => {
-                      const res = await createProjectInterconnectionAction({
-                        projectId: project.id,
-                        connectionName: newConnName,
-                        ipAddress: newConnIp || null,
+                {canEdit && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!newConnName.trim()) return;
+                      startTransition(async () => {
+                        const res = await createProjectInterconnectionAction({
+                          projectId: project.id,
+                          connectionName: newConnName,
+                          ipAddress: newConnIp || null,
+                        });
+                        if (!res.ok) {
+                          toast.error(res.error ?? "Failed to add interconnection");
+                          return;
+                        }
+                        setNewConnName("");
+                        setNewConnIp("");
+                        toast.success("Interconnection added");
                       });
-                      if (!res.ok) {
-                        toast.error(res.error ?? "Failed to add interconnection");
-                        return;
-                      }
-                      setNewConnName("");
-                      setNewConnIp("");
-                      toast.success("Interconnection added");
-                    });
-                  }}
-                  className="flex flex-wrap gap-2"
-                >
-                  <Input
-                    required
-                    value={newConnName}
-                    onChange={(e) => setNewConnName(e.target.value)}
-                    placeholder="Connection name (e.g. FTP, SMTP Email, SFTP)"
-                    className="h-8 min-w-36 flex-1 text-xs"
-                  />
-                  <Input
-                    value={newConnIp}
-                    onChange={(e) => setNewConnIp(e.target.value)}
-                    placeholder="IP / Host (optional, e.g. 10.0.17.45)"
-                    className="h-8 min-w-40 flex-1 font-mono text-xs"
-                  />
-                  <Button type="submit" size="sm" disabled={isPending}>
-                    <PlusIcon className="size-3.5" /> Add
-                  </Button>
-                </form>
+                    }}
+                    className="flex flex-wrap gap-2"
+                  >
+                    <Input
+                      required
+                      value={newConnName}
+                      onChange={(e) => setNewConnName(e.target.value)}
+                      placeholder="Connection name (e.g. FTP, SMTP Email, SFTP)"
+                      className="h-8 min-w-36 flex-1 text-xs"
+                    />
+                    <Input
+                      value={newConnIp}
+                      onChange={(e) => setNewConnIp(e.target.value)}
+                      placeholder="IP / Host (optional, e.g. 10.0.17.45)"
+                      className="h-8 min-w-40 flex-1 font-mono text-xs"
+                    />
+                    <Button type="submit" size="sm" disabled={isPending}>
+                      <PlusIcon className="size-3.5" /> Add
+                    </Button>
+                  </form>
+                )}
 
                 {project.interconnections.length === 0 ? (
                   <p className="py-4 text-center text-muted-foreground">
@@ -1470,38 +1517,40 @@ export function ProjectDetailWorkspace({
                                   {ic.ipAddress ? ic.ipAddress : "No IP / Host"}
                                 </div>
                               </div>
-                              <div className="flex shrink-0 items-center gap-1">
-                                <Button
-                                  type="button"
-                                  size="icon-xs"
-                                  variant="ghost"
-                                  onClick={() => {
-                                    setEditingConnId(ic.id);
-                                    setEditConnName(ic.connectionName);
-                                    setEditConnIp(ic.ipAddress ?? "");
-                                  }}
-                                  aria-label={`Edit interconnection ${ic.connectionName}`}
-                                >
-                                  <PencilIcon className="size-3" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="icon-xs"
-                                  variant="ghost"
-                                  disabled={isPending}
-                                  onClick={() => {
-                                    startTransition(async () => {
-                                      await deleteProjectInterconnectionAction(
-                                        ic.id,
-                                      );
-                                      toast.success("Interconnection removed");
-                                    });
-                                  }}
-                                  aria-label={`Delete interconnection ${ic.connectionName}`}
-                                >
-                                  <Trash2Icon className="size-3 text-rose-500" />
-                                </Button>
-                              </div>
+                              {canEdit && (
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <Button
+                                    type="button"
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setEditingConnId(ic.id);
+                                      setEditConnName(ic.connectionName);
+                                      setEditConnIp(ic.ipAddress ?? "");
+                                    }}
+                                    aria-label={`Edit interconnection ${ic.connectionName}`}
+                                  >
+                                    <PencilIcon className="size-3" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    disabled={isPending}
+                                    onClick={() => {
+                                      startTransition(async () => {
+                                        await deleteProjectInterconnectionAction(
+                                          ic.id,
+                                        );
+                                        toast.success("Interconnection removed");
+                                      });
+                                    }}
+                                    aria-label={`Delete interconnection ${ic.connectionName}`}
+                                  >
+                                    <Trash2Icon className="size-3 text-rose-500" />
+                                  </Button>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1524,45 +1573,47 @@ export function ProjectDetailWorkspace({
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!newFolderName.trim() || !newFolderUrl.trim()) return;
-                    startTransition(async () => {
-                      const res = await createProjectReferenceAction({
-                        projectId: project.id,
-                        folderName: newFolderName,
-                        folderUrl: newFolderUrl,
+                {canEdit && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!newFolderName.trim() || !newFolderUrl.trim()) return;
+                      startTransition(async () => {
+                        const res = await createProjectReferenceAction({
+                          projectId: project.id,
+                          folderName: newFolderName,
+                          folderUrl: newFolderUrl,
+                        });
+                        if (!res.ok) {
+                          toast.error(res.error ?? "Failed to add reference");
+                          return;
+                        }
+                        setNewFolderName("");
+                        setNewFolderUrl("");
+                        toast.success("Folder reference added");
                       });
-                      if (!res.ok) {
-                        toast.error(res.error ?? "Failed to add reference");
-                        return;
-                      }
-                      setNewFolderName("");
-                      setNewFolderUrl("");
-                      toast.success("Folder reference added");
-                    });
-                  }}
-                  className="flex flex-wrap gap-2"
-                >
-                  <Input
-                    required
-                    value={newFolderName}
-                    onChange={(e) => setNewFolderName(e.target.value)}
-                    placeholder="Folder name (e.g. BRD & Evidence)"
-                    className="h-8 min-w-36 flex-1 text-xs"
-                  />
-                  <Input
-                    required
-                    value={newFolderUrl}
-                    onChange={(e) => setNewFolderUrl(e.target.value)}
-                    placeholder="https://... or \\\\share\\path"
-                    className="h-8 min-w-44 flex-1 font-mono text-xs"
-                  />
-                  <Button type="submit" size="sm" disabled={isPending}>
-                    <PlusIcon className="size-3.5" /> Add
-                  </Button>
-                </form>
+                    }}
+                    className="flex flex-wrap gap-2"
+                  >
+                    <Input
+                      required
+                      value={newFolderName}
+                      onChange={(e) => setNewFolderName(e.target.value)}
+                      placeholder="Folder name (e.g. BRD & Evidence)"
+                      className="h-8 min-w-36 flex-1 text-xs"
+                    />
+                    <Input
+                      required
+                      value={newFolderUrl}
+                      onChange={(e) => setNewFolderUrl(e.target.value)}
+                      placeholder="https://... or \\\\share\\path"
+                      className="h-8 min-w-44 flex-1 font-mono text-xs"
+                    />
+                    <Button type="submit" size="sm" disabled={isPending}>
+                      <PlusIcon className="size-3.5" /> Add
+                    </Button>
+                  </form>
+                )}
 
                 {project.references.length === 0 ? (
                   <p className="py-4 text-center text-muted-foreground">
@@ -1643,36 +1694,38 @@ export function ProjectDetailWorkspace({
                                   </div>
                                 )}
                               </div>
-                              <div className="flex shrink-0 items-center gap-1">
-                                <Button
-                                  type="button"
-                                  size="icon-xs"
-                                  variant="ghost"
-                                  onClick={() => {
-                                    setEditingRefId(ref.id);
-                                    setEditFolderName(ref.folderName);
-                                    setEditFolderUrl(ref.folderUrl);
-                                  }}
-                                  aria-label={`Edit reference ${ref.folderName}`}
-                                >
-                                  <PencilIcon className="size-3" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="icon-xs"
-                                  variant="ghost"
-                                  disabled={isPending}
-                                  onClick={() => {
-                                    startTransition(async () => {
-                                      await deleteProjectReferenceAction(ref.id);
-                                      toast.success("Reference removed");
-                                    });
-                                  }}
-                                  aria-label={`Delete reference ${ref.folderName}`}
-                                >
-                                  <Trash2Icon className="size-3 text-rose-500" />
-                                </Button>
-                              </div>
+                              {canEdit && (
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <Button
+                                    type="button"
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setEditingRefId(ref.id);
+                                      setEditFolderName(ref.folderName);
+                                      setEditFolderUrl(ref.folderUrl);
+                                    }}
+                                    aria-label={`Edit reference ${ref.folderName}`}
+                                  >
+                                    <PencilIcon className="size-3" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    disabled={isPending}
+                                    onClick={() => {
+                                      startTransition(async () => {
+                                        await deleteProjectReferenceAction(ref.id);
+                                        toast.success("Reference removed");
+                                      });
+                                    }}
+                                    aria-label={`Delete reference ${ref.folderName}`}
+                                  >
+                                    <Trash2Icon className="size-3 text-rose-500" />
+                                  </Button>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1725,12 +1778,20 @@ export function ProjectDetailWorkspace({
               </CardContent>
             </Card>
           </div>
-          <div className="w-full py-4">
-            <Button className="px-10 py-5 cursor-pointer w-fit flex items-center ml-auto " type="submit" size={"sm"} disabled={isPending}>
-              <SaveIcon className="size-3.5" />
-              Save Overview
-            </Button>
-          </div>
+          {canEdit && (
+            <div className="w-full py-4">
+              <Button
+                form="project-overview-form"
+                className="px-10 py-5 cursor-pointer w-fit flex items-center ml-auto"
+                type="submit"
+                size="sm"
+                disabled={isPending}
+              >
+                <SaveIcon className="size-3.5" />
+                Save Overview
+              </Button>
+            </div>
+          )}
 
         </TabsContent>
       </Tabs>

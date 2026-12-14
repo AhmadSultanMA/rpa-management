@@ -1,6 +1,3 @@
-import { execSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import {
   Environment,
@@ -11,6 +8,7 @@ import {
   TaskStatus,
 } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { setupPostgresTestDb } from "./helpers/postgres-test-db";
 import {
   evaluateServerCapacity,
   validateEnvironmentIsolation,
@@ -274,29 +272,18 @@ describe("Capacity Guard & Sync Reconciler Domain Logic", () => {
   });
 });
 
-describe("Idempotent SQLite Importer + ConflictReview Guard", () => {
-  let tmpDir: string;
+describe("Idempotent PostgreSQL Importer + ConflictReview Guard", () => {
+  let cleanupDb: (() => Promise<void>) | undefined;
   let prisma: PrismaClient;
 
-  beforeAll(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpa-mgmt-test-"));
-    const dbFile = path.join(tmpDir, "test.db");
-    const dbUrl = `file:${dbFile}`;
-    execSync("npx prisma migrate deploy", {
-      cwd: process.cwd(),
-      env: { ...process.env, DATABASE_URL: dbUrl },
-      stdio: "pipe",
-    });
-    prisma = new PrismaClient({
-      datasources: { db: { url: dbUrl } },
-    });
+  beforeAll(async () => {
+    const handle = await setupPostgresTestDb("phase1");
+    prisma = handle.prisma;
+    cleanupDb = handle.cleanup;
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect();
-    if (tmpDir && fs.existsSync(tmpDir)) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    await cleanupDb?.();
   });
 
   it("imports cleanly, produces 0 creates & 0 updates on second run, and queues ConflictReview on manualWebOverride", async () => {

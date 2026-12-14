@@ -102,7 +102,19 @@ export async function clearSessionCookie(): Promise<void> {
   });
 }
 
+let __testSessionOverride: SessionUser | null | undefined = undefined;
+
+/** Used only by automated Vitest suites to bind Server Actions to a specific test SessionUser. */
+export function __setSessionUserForTests(
+  user: SessionUser | null | undefined,
+): void {
+  __testSessionOverride = user;
+}
+
 export async function getCurrentUser(): Promise<SessionUser | null> {
+  if (__testSessionOverride !== undefined) {
+    return __testSessionOverride;
+  }
   try {
     const store = await cookies();
     const token = store.get(SESSION_COOKIE_NAME)?.value;

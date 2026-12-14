@@ -1,6 +1,6 @@
 import { AuditAction, ChangeSource, Prisma, PrismaClient } from "@prisma/client";
 import { prisma as defaultPrisma } from "@/lib/prisma";
-import { LOCAL_ADMIN_ACTOR_ID } from "./active-pic";
+import { getActivePicId } from "./active-pic";
 
 export type DbClient = PrismaClient | Prisma.TransactionClient;
 
@@ -49,7 +49,7 @@ export async function recordAuditLog(
     params.changedById !== undefined
       ? params.changedById
       : params.source === ChangeSource.WEB
-        ? LOCAL_ADMIN_ACTOR_ID
+        ? await getActivePicId()
         : null;
 
   await db.syncAuditLog.create({
@@ -80,12 +80,13 @@ export interface WithAuditOperation<TResult> {
 /**
  * Transactional wrapper for all Web CRUD mutations.
  * Executes `work(tx)` atomically and records a `SyncAuditLog` row attributed to
- * the consistent default local admin actor (`LOCAL_ADMIN_ACTOR_ID`).
+ * the currently logged-in user (`user.id`).
  */
 export async function withAudit<TResult>(
   work: (tx: Prisma.TransactionClient) => Promise<WithAuditOperation<TResult>>,
   client: PrismaClient = defaultPrisma,
 ): Promise<TResult> {
+  const defaultActor = await getActivePicId();
   return client.$transaction(async (tx) => {
     const outcome = await work(tx);
     await recordAuditLog(tx, {
@@ -93,7 +94,7 @@ export async function withAudit<TResult>(
       entityId: outcome.entityId,
       action: outcome.action,
       source: outcome.source ?? ChangeSource.WEB,
-      changedById: outcome.changedById ?? LOCAL_ADMIN_ACTOR_ID,
+      changedById: outcome.changedById ?? defaultActor,
       batchId: outcome.batchId ?? null,
       before: outcome.before ?? null,
       after: outcome.after ?? null,

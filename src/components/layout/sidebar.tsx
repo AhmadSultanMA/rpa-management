@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import type { UserRole } from "@prisma/client";
 import {
   BarChart3Icon,
   FolderKanbanIcon,
@@ -11,6 +12,7 @@ import {
   SettingsIcon,
 } from "lucide-react";
 import { cn } from "cn";
+import { getAllowedNavHrefs } from "@/lib/rbac";
 
 export const NAV_ITEMS = [
   {
@@ -59,18 +61,22 @@ export const NAV_ITEMS = [
 
 export function SidebarNav({
   pendingConflicts = 0,
+  userRole = null,
   onNavigate,
 }: {
   pendingConflicts?: number;
+  userRole?: UserRole | null;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const qs = searchParams.toString();
+  const allowedHrefs = getAllowedNavHrefs(userRole);
+  const visibleItems = NAV_ITEMS.filter((item) => allowedHrefs.has(item.href));
 
   return (
     <nav className="flex flex-col gap-1 px-3 py-2">
-      {NAV_ITEMS.map((item) => {
+      {visibleItems.map((item) => {
         const active =
           item.href === "/"
             ? pathname === "/"

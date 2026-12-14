@@ -27,7 +27,10 @@ async function DynamicShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
         <div className="flex-1 overflow-y-auto py-2">
-          <SidebarNav pendingConflicts={shell.pendingConflicts} />
+          <SidebarNav
+            pendingConflicts={shell.pendingConflicts}
+            userRole={currentUser?.role}
+          />
         </div>
         <div className="border-t p-3 text-[11px] text-muted-foreground">
           PostgreSQL • Prisma 6 • Sync Ready

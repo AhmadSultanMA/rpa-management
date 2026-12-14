@@ -1,6 +1,3 @@
-import { execSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { PhaseType, PrismaClient, TaskStatus } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,6 +5,7 @@ import { buildFilterQueryString, parseGlobalFilters } from "@/lib/filters";
 import { importWorkbookFromFile } from "@/server/excel/importer";
 import { utcDate } from "@/server/excel/normalize/dates";
 import { recomputeProjectRollup } from "@/server/services/reconciler-service";
+import { setupPostgresTestDb } from "./helpers/postgres-test-db";
 
 const EXCEL_PATH = path.resolve(process.cwd(), "excel/rpa-management.xlsx");
 
@@ -33,28 +31,20 @@ describe("Phase 2 — Global Filters & Reconciler Service", () => {
     );
   });
 
-  let tmpDir: string;
+  let cleanupDb: (() => Promise<void>) | undefined;
   let prisma: PrismaClient;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rpa-phase2-test-"));
-    const dbUrl = `file:${path.join(tmpDir, "phase2.db")}`;
-    execSync("npx prisma migrate deploy", {
-      cwd: process.cwd(),
-      env: { ...process.env, DATABASE_URL: dbUrl },
-      stdio: "pipe",
-    });
-    prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
+    const handle = await setupPostgresTestDb("phase2");
+    prisma = handle.prisma;
+    cleanupDb = handle.cleanup;
     await importWorkbookFromFile(prisma, EXCEL_PATH, {
       referenceDate: utcDate(2026, 12, 6)!,
     });
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect();
-    if (tmpDir && fs.existsSync(tmpDir)) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    await cleanupDb?.();
   });
 
   it("rolls up task progress to SDLC phases and flags scheduleWarning when phase end date is pulled earlier", async () => {

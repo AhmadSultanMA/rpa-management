@@ -1,10 +1,12 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { SettingsWorkspace } from "@/components/settings/settings-workspace";
+import { enforceRouteAccess } from "@/lib/rbac-server";
 import { getSyncAndSettingsData } from "@/server/services/queries";
 
 async function SettingsContent() {
   await connection();
+  await enforceRouteAccess("/settings");
   const { phaseWeights, capacityTiers, pics, projectsWithAliases } =
     await getSyncAndSettingsData();
 

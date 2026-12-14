@@ -77,6 +77,7 @@ export function TopNavbar({
               </SheetHeader>
               <SidebarNav
                 pendingConflicts={pendingConflicts}
+                userRole={currentUser?.role}
                 onNavigate={() => setMobileOpen(false)}
               />
             </SheetContent>

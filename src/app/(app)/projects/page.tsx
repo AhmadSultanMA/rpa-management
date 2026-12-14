@@ -4,6 +4,7 @@ import {
   ProjectRowDto,
   ProjectsWorkspace,
 } from "@/components/projects/projects-workspace";
+import { getCurrentUser } from "@/lib/auth";
 import { parseGlobalFilters } from "@/lib/filters";
 import { toIsoDate } from "@/server/excel/normalize/dates";
 import { getProjectsData } from "@/server/services/queries";
@@ -15,7 +16,10 @@ async function ProjectsContent({
 }) {
   await connection();
   const filters = parseGlobalFilters(await searchParams);
-  const { projects, pics } = await getProjectsData(filters);
+  const [{ projects, pics }, currentUser] = await Promise.all([
+    getProjectsData(filters),
+    getCurrentUser(),
+  ]);
 
   const rows: ProjectRowDto[] = projects.map((p) => ({
     id: p.id,
@@ -83,6 +87,7 @@ async function ProjectsContent({
   return (
     <ProjectsWorkspace
       projects={rows}
+      currentUser={currentUser}
       pics={pics.map((p) => ({
         id: p.id,
         fullName: p.fullName,

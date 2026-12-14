@@ -6,10 +6,12 @@ import {
   ConflictDto,
   SyncWorkspace,
 } from "@/components/sync/sync-workspace";
+import { enforceRouteAccess } from "@/lib/rbac-server";
 import { getSyncAndSettingsData } from "@/server/services/queries";
 
 async function SyncContent() {
   await connection();
+  await enforceRouteAccess("/sync");
   const { batches, conflicts, auditLogs } = await getSyncAndSettingsData();
 
   const batchDtos: BatchDto[] = batches.map((b) => ({
