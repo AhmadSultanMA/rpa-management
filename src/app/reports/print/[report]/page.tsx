@@ -656,6 +656,10 @@ async function ReportBody({
         <style>{`
           @media print {
             @page { size: A4 landscape; margin: 8mm; }
+            * {
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
             thead { display: table-header-group; }
             tr { break-inside: avoid; page-break-inside: avoid; }
           }
@@ -710,9 +714,13 @@ async function ReportBody({
             <tbody>
               {data.servers.map((srv) => (
                 <Fragment key={`group-${srv.id}`}>
-                  <tr className="border-y bg-[#006D68] text-white">
-                    <td colSpan={27} className="px-2 py-1 font-mono text-[10px] font-bold">
-                      {srv.displayName} {formatRoleShort(srv.role)} ({srv.ipAddress}) — Used {srv.utilizationPct24h}% / Free {srv.freePct24h}%
+                  <tr className="border-y bg-teal-800 text-white">
+                    <td
+                      colSpan={27}
+                      style={{ backgroundColor: "#006B66", color: "#ffffff" }}
+                      className="bg-teal-800 px-2 py-1.5 font-mono text-[10px] font-bold text-white"
+                    >
+                      {srv.displayName || srv.hostname} {formatRoleShort(srv.role)} ({srv.ipAddress}) • {srv.hostname} • Used {srv.utilizationPct24h}% ({srv.jobs.length} jobs) • Free {srv.freePct24h}%
                     </td>
                   </tr>
                   {srv.jobs.length === 0 ? (

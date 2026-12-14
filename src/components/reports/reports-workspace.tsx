@@ -390,8 +390,8 @@ export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border bg-card">
-            <table className="w-full min-w-[1480px] border-collapse text-[11px]">
+          <div className="w-full max-w-full overflow-x-auto rounded-xl border bg-card">
+            <table className="w-max min-w-full border-collapse text-[11px]">
               <thead>
                 <tr className="border-b bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:bg-muted dark:text-foreground">
                   <th colSpan={2} className="border-r px-3 py-2 text-left">
@@ -403,17 +403,17 @@ export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
                   </th>
                 </tr>
                 <tr className="border-b bg-muted/40 text-[10px] font-semibold">
-                  <th className="sticky left-0 z-10 w-60 border-r bg-muted/95 px-2.5 py-1.5 text-left backdrop-blur-xs">
+                  <th className="sticky left-0 z-10 min-w-56 w-56 border-r bg-muted/95 px-2.5 py-1.5 text-left backdrop-blur-xs">
                     Task Name
                   </th>
-                  <th className="w-36 border-r px-2 py-1.5 text-left">Status</th>
-                  <th className="w-56 border-r px-2.5 py-1.5 text-left">
+                  <th className="min-w-36 w-36 border-r px-2 py-1.5 text-left">Status</th>
+                  <th className="min-w-52 w-52 border-r px-2.5 py-1.5 text-left">
                     Time Scheduler
                   </th>
                   {SCHEDULE_HOURS_ORDER.map((h) => (
                     <th
                       key={h}
-                      className="w-11 border-r border-border/50 px-1 py-1.5 text-center font-mono tabular-nums last:border-r-0"
+                      className="min-w-12 w-12 border-r border-border/50 px-1 py-1.5 text-center font-mono tabular-nums last:border-r-0"
                     >
                       {String(h).padStart(2, "0")}:00
                     </th>
@@ -462,15 +462,22 @@ function ServerScheduleGroupRows({
   return (
     <>
       {/* Dark Tosca Server Group Header */}
-      <tr className="border-y bg-[#006D68] text-white">
-        <td colSpan={27} className="px-3 py-2 font-mono text-xs font-bold">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>
-              {srv.displayName} {roleLabel} ({srv.ipAddress}) — {srv.hostname}
+      <tr className="border-y bg-teal-800 text-white">
+        <td
+          colSpan={27}
+          className="bg-teal-800 px-3 py-2 font-mono text-xs font-bold text-white"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <span className="sticky left-3 inline-flex items-center gap-2 whitespace-nowrap">
+              <span>
+                {srv.displayName || srv.hostname} {roleLabel} ({srv.ipAddress})
+              </span>
+              <span className="font-normal text-teal-100">
+                • Used {srv.utilizationPct24h}% ({srv.usedMinutes}m / {srv.jobs.length} jobs)
+              </span>
             </span>
-            <span className="text-[11px] font-normal text-teal-100">
-              Used {srv.utilizationPct24h}% ({srv.usedMinutes}m) • Free{" "}
-              {srv.freePct24h}% ({srv.freeMinutes}m) • {srv.jobs.length} Usecase
+            <span className="whitespace-nowrap text-[11px] font-normal text-teal-100">
+              {srv.hostname} • Free {srv.freePct24h}% ({srv.freeMinutes}m)
             </span>
           </div>
         </td>
