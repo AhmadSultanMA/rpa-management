@@ -43,6 +43,7 @@ function syncGeneratedSchemaAndGetStamp(): string {
 
 function hasCurrentSchema(client: PrismaClient): boolean {
   if (
+    !("user" in (client as object)) ||
     !("projectReference" in (client as object)) ||
     !("projectInterconnection" in (client as object))
   ) {

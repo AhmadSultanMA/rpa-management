@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { UserRole } from "@prisma/client";
 import { useTheme } from "next-themes";
 import {
   BotIcon,
+  LogOutIcon,
   MenuIcon,
   MoonIcon,
   ShieldCheckIcon,
@@ -17,6 +19,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { logoutAction } from "@/server/actions/auth-actions";
 import { SidebarNav } from "./sidebar";
 
 export interface ShellPicOption {
@@ -26,13 +29,32 @@ export interface ShellPicOption {
   team: string;
 }
 
+export interface ShellCurrentUser {
+  id: string;
+  username: string;
+  fullName: string;
+  role: UserRole;
+}
+
+const ROLE_BADGE_CLASS: Record<UserRole, string> = {
+  ADMIN:
+    "bg-[#00A39D]/15 text-[#006D68] border-[#00A39D]/35 dark:text-[#5eead4]",
+  OFFICER:
+    "bg-blue-500/15 text-blue-700 border-blue-500/35 dark:text-blue-300",
+  REVIEWER:
+    "bg-[#F7941D]/15 text-amber-800 border-[#F7941D]/35 dark:text-amber-300",
+};
+
 export function TopNavbar({
   pendingConflicts,
+  currentUser,
 }: {
   pendingConflicts: number;
+  currentUser?: ShellCurrentUser | null;
 }) {
   const { resolvedTheme, setTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isPending, startTransition] = useTransition();
 
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b bg-background/95 px-4 backdrop-blur-xs">
@@ -68,10 +90,34 @@ export function TopNavbar({
       </div>
 
       <div className="flex items-center gap-2">
-        <div className="hidden items-center gap-1.5 rounded-lg border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground sm:flex">
-          <ShieldCheckIcon className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span className="font-medium text-foreground">Local Admin</span>
-        </div>
+        {currentUser && (
+          <div className="flex items-center gap-2 rounded-lg border bg-muted/40 px-2.5 py-1 text-xs">
+            <ShieldCheckIcon className="hidden size-3.5 text-[#00A39D] sm:block" />
+            <span className="max-w-36 truncate font-medium text-foreground">
+              {currentUser.fullName}
+            </span>
+            <span
+              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${ROLE_BADGE_CLASS[currentUser.role]}`}
+            >
+              {currentUser.role}
+            </span>
+          </div>
+        )}
+
+        <Button
+          variant="outline"
+          size="xs"
+          disabled={isPending}
+          aria-label="Logout"
+          onClick={() => {
+            startTransition(async () => {
+              await logoutAction();
+            });
+          }}
+        >
+          <LogOutIcon className="size-3.5" />
+          <span className="hidden sm:inline">Logout</span>
+        </Button>
 
         <Button
           variant="outline"

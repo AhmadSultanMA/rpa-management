@@ -4,11 +4,15 @@ import { BotIcon } from "lucide-react";
 import { GlobalFilterBar } from "@/components/layout/global-filter-bar";
 import { SidebarNav } from "@/components/layout/sidebar";
 import { TopNavbar } from "@/components/layout/top-navbar";
+import { getCurrentUser } from "@/lib/auth";
 import { getAppShellData } from "@/server/services/queries";
 
 async function DynamicShell({ children }: { children: React.ReactNode }) {
   await connection();
-  const shell = await getAppShellData();
+  const [shell, currentUser] = await Promise.all([
+    getAppShellData(),
+    getCurrentUser(),
+  ]);
 
   return (
     <div className="flex min-h-screen w-full">
@@ -26,12 +30,15 @@ async function DynamicShell({ children }: { children: React.ReactNode }) {
           <SidebarNav pendingConflicts={shell.pendingConflicts} />
         </div>
         <div className="border-t p-3 text-[11px] text-muted-foreground">
-          SQLite • Prisma 6 • Sync Ready
+          PostgreSQL • Prisma 6 • Sync Ready
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopNavbar pendingConflicts={shell.pendingConflicts} />
+        <TopNavbar
+          pendingConflicts={shell.pendingConflicts}
+          currentUser={currentUser}
+        />
         <GlobalFilterBar
           pics={shell.pics}
           projects={shell.projects}
