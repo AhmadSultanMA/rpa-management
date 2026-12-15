@@ -384,10 +384,6 @@ export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
                 <span className="size-2.5 rounded-xs border border-[#00A39D]/40 bg-[#00A39D]/20" />
                 Slot Jam Aktif
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="size-2.5 rounded-xs border border-rose-500/40 bg-rose-500/20" />
-                Forced Collision
-              </span>
             </div>
           </div>
 
@@ -538,17 +534,14 @@ function ServerScheduleGroupRows({
             </td>
             {SCHEDULE_HOURS_ORDER.map((h) => {
               const slots = job.hourlySlots[h] ?? [];
-              const hasCollision = Boolean(job.hasCollisionInHour[h]);
               const isActive = slots.length > 0;
               return (
                 <td
                   key={h}
                   className={`border-r border-border/40 px-1 py-1.5 text-center font-mono text-[10px] tabular-nums last:border-r-0 ${
-                    hasCollision
-                      ? "bg-rose-500/20 font-semibold text-rose-700 dark:text-rose-300"
-                      : isActive
-                        ? "bg-[#00A39D]/15 font-semibold text-[#006D68] dark:bg-[#00A39D]/25 dark:text-[#5eead4]"
-                        : ""
+                    isActive
+                      ? "bg-[#00A39D]/15 font-semibold text-[#006D68] dark:bg-[#00A39D]/25 dark:text-[#5eead4]"
+                      : ""
                   }`}
                   title={
                     isActive

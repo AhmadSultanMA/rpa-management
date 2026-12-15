@@ -769,11 +769,9 @@ async function ReportBody({
                             <td
                               key={h}
                               className={`border-r p-0.5 text-center font-mono text-[8px] last:border-r-0 ${
-                                job.hasCollisionInHour[h]
-                                  ? "bg-rose-100 font-bold text-rose-700"
-                                  : isActive
-                                    ? "bg-teal-50 font-semibold text-teal-800"
-                                    : ""
+                                isActive
+                                  ? "bg-teal-50 font-semibold text-teal-800"
+                                  : ""
                               }`}
                             >
                               {slots.slice(0, 2).join(" ")}
