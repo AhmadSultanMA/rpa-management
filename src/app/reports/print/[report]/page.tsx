@@ -5,11 +5,13 @@ import { PrintToolbar } from "@/components/reports/print-toolbar";
 import { parseGlobalFilters } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
 import { enforceRouteAccess } from "@/lib/rbac-server";
-import { ENV_LABELS, LIFECYCLE_META } from "@/lib/tokens";
+import { BOT_STATUS_META, ENV_LABELS, LIFECYCLE_META } from "@/lib/tokens";
 import { todayUtc, toIsoDate } from "@/server/excel/normalize/dates";
 import { buildComplianceReportData } from "@/server/export/compliance-report";
 import {
   formatRoleShort,
+  formatScheduleBotStatusLabel,
+  formatScheduleLifecycleLabel,
   SCHEDULE_HOURS_ORDER,
 } from "@/server/export/fleet-reports";
 import {
@@ -700,9 +702,9 @@ async function ReportBody({
                 </th>
               </tr>
               <tr className="border-b bg-slate-50 font-semibold">
-                <th className="w-[16%] border-r p-1 text-left">Task Name</th>
-                <th className="w-[8%] border-r p-1 text-left">Status</th>
-                <th className="w-[14%] border-r p-1 text-left">Time Scheduler</th>
+                <th className="w-[15%] border-r p-1 text-left">Task Name</th>
+                <th className="w-[16%] border-r p-1 text-left">Description</th>
+                <th className="w-[12%] border-r p-1 text-left">Time Scheduler</th>
                 {SCHEDULE_HOURS_ORDER.map((h) => (
                   <th
                     key={h}
@@ -734,11 +736,28 @@ async function ReportBody({
                   ) : (
                     srv.jobs.map((job) => (
                       <tr key={job.robotId} className="border-b align-top">
-                        <td className="border-r p-1 font-medium">
-                          {job.projectName}
-                        </td>
                         <td className="border-r p-1">
-                          {LIFECYCLE_META[job.lifecycleStatus]?.label ?? job.lifecycleStatus}
+                          <div className="font-medium text-slate-900">
+                            {job.projectName}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[8px] leading-tight">
+                            <span className="font-mono text-slate-500">
+                              {job.projectCode}
+                            </span>
+                            <span
+                              className={`inline-flex items-center rounded-full border px-1 py-0.5 font-medium leading-none ${LIFECYCLE_META[job.lifecycleStatus]?.badgeClass ?? ""}`}
+                            >
+                              {formatScheduleLifecycleLabel(job.lifecycleStatus)}
+                            </span>
+                            <span
+                              className={`inline-flex items-center rounded-full border px-1 py-0.5 font-medium leading-none ${BOT_STATUS_META[job.operationalStatus]?.badgeClass ?? ""}`}
+                            >
+                              {formatScheduleBotStatusLabel(job.operationalStatus)}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="border-r p-1 text-[8px] leading-snug text-slate-600">
+                          {job.projectDescription?.trim() || "—"}
                         </td>
                         <td className="border-r p-1 text-slate-600">
                           {job.timeSchedulerLabel}

@@ -1,6 +1,6 @@
-import { ServerRole } from "@prisma/client";
+import { BotStatus, LifecycleStatus, ServerRole } from "@prisma/client";
 import * as XLSX from "xlsx";
-import { ENV_LABELS, LIFECYCLE_META } from "@/lib/tokens";
+import { BOT_STATUS_META, ENV_LABELS, LIFECYCLE_META } from "@/lib/tokens";
 import type { FleetReportsData } from "../services/queries";
 
 /** 24-hour display order matching Robot Automation Schedule (01:00..23:00, 00:00) */
@@ -8,6 +8,17 @@ export const SCHEDULE_HOURS_ORDER = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
   22, 23, 0,
 ] as const;
+
+export function formatScheduleLifecycleLabel(status: LifecycleStatus): string {
+  if (status === "SIT_UAT") return "SIT-UAT";
+  if (status === "LIVE") return "Live";
+  return LIFECYCLE_META[status]?.label ?? status;
+}
+
+export function formatScheduleBotStatusLabel(status: BotStatus): string {
+  if (status === "ACTIVE") return "Active";
+  return BOT_STATUS_META[status]?.label ?? status;
+}
 
 export function formatRoleShort(role: ServerRole): string {
   if (role === ServerRole.ROBOT_UNATTENDED) return "UNATTENDED";
@@ -115,7 +126,7 @@ export function generateFleetScheduleWorkbook(data: FleetReportsData): Buffer {
         "Server Group": serverGroup,
         "Project Code": "—",
         "Task Name": "Belum ada project/usecase terjadwal",
-        Status: "—",
+        Description: "—",
         "Time Scheduler": "—",
       };
       for (const h of SCHEDULE_HOURS_ORDER) {
@@ -126,11 +137,13 @@ export function generateFleetScheduleWorkbook(data: FleetReportsData): Buffer {
     }
 
     for (const job of srv.jobs) {
+      const lifecycleLabel = formatScheduleLifecycleLabel(job.lifecycleStatus);
+      const botStatusLabel = formatScheduleBotStatusLabel(job.operationalStatus);
       const row: Record<string, string | number> = {
         "Server Group": serverGroup,
         "Project Code": job.projectCode,
-        "Task Name": job.projectName,
-        Status: `${LIFECYCLE_META[job.lifecycleStatus]?.label ?? job.lifecycleStatus} (${job.operationalStatus})`,
+        "Task Name": `${job.projectName} [${lifecycleLabel} • ${botStatusLabel}]`,
+        Description: job.projectDescription?.trim() || "—",
         "Time Scheduler": job.timeSchedulerLabel,
       };
       for (const h of SCHEDULE_HOURS_ORDER) {
@@ -149,8 +162,8 @@ export function generateFleetScheduleWorkbook(data: FleetReportsData): Buffer {
   ws["!cols"] = [
     { wch: 36 },
     { wch: 12 },
-    { wch: 38 },
-    { wch: 24 },
+    { wch: 44 },
+    { wch: 48 },
     { wch: 38 },
     ...SCHEDULE_HOURS_ORDER.map(() => ({ wch: 10 })),
   ];

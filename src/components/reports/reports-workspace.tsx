@@ -16,7 +16,6 @@ import {
   ServerIcon,
   ServerOffIcon,
 } from "lucide-react";
-import { BotStatusBadge, LifecycleBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -26,9 +25,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ENV_LABELS } from "@/lib/tokens";
+import { BOT_STATUS_META, ENV_LABELS, LIFECYCLE_META } from "@/lib/tokens";
 import {
   formatRoleShort,
+  formatScheduleBotStatusLabel,
+  formatScheduleLifecycleLabel,
   SCHEDULE_HOURS_ORDER,
 } from "@/server/export/fleet-reports";
 import type {
@@ -406,7 +407,9 @@ export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
                   <th className="sticky left-0 z-10 min-w-56 w-56 border-r bg-muted/95 px-2.5 py-1.5 text-left backdrop-blur-xs">
                     Task Name
                   </th>
-                  <th className="min-w-36 w-36 border-r px-2 py-1.5 text-left">Status</th>
+                  <th className="min-w-60 w-60 border-r px-2.5 py-1.5 text-left">
+                    Description
+                  </th>
                   <th className="min-w-52 w-52 border-r px-2.5 py-1.5 text-left">
                     Time Scheduler
                   </th>
@@ -506,16 +509,29 @@ function ServerScheduleGroupRows({
               >
                 {job.projectName}
               </Link>
-              <div className="font-mono text-[10px] text-muted-foreground">
-                {job.projectCode}
-                {job.robotName !== job.projectName ? ` • ${job.robotName}` : ""}
+              <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] leading-tight">
+                <span className="font-mono text-muted-foreground">
+                  {job.projectCode}
+                </span>
+                <span
+                  className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-medium leading-none ${LIFECYCLE_META[job.lifecycleStatus]?.badgeClass ?? ""}`}
+                >
+                  {formatScheduleLifecycleLabel(job.lifecycleStatus)}
+                </span>
+                <span
+                  className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-medium leading-none ${BOT_STATUS_META[job.operationalStatus]?.badgeClass ?? ""}`}
+                >
+                  {formatScheduleBotStatusLabel(job.operationalStatus)}
+                </span>
               </div>
             </td>
-            <td className="border-r px-2 py-2">
-              <div className="flex flex-col items-start gap-1">
-                <LifecycleBadge status={job.lifecycleStatus} />
-                <BotStatusBadge status={job.operationalStatus} />
-              </div>
+            <td
+              className="max-w-60 border-r px-2.5 py-2 text-[11px] leading-snug text-muted-foreground"
+              title={job.projectDescription ?? undefined}
+            >
+              <p className="line-clamp-3">
+                {job.projectDescription?.trim() || "—"}
+              </p>
             </td>
             <td className="border-r px-2.5 py-2 text-[10px] leading-snug text-muted-foreground">
               {job.timeSchedulerLabel}

@@ -1085,6 +1085,7 @@ export interface FleetReportJobDto {
   projectId: string;
   projectCode: string;
   projectName: string;
+  projectDescription: string | null;
   lifecycleStatus: LifecycleStatus;
   operationalStatus: BotStatus;
   scheduleFrequency: ScheduleFreq;
@@ -1177,6 +1178,7 @@ export async function getFleetReportsData(
                 id: true,
                 projectCode: true,
                 projectName: true,
+                description: true,
                 lifecycleStatus: true,
                 priority: true,
                 businessUnit: true,
@@ -1278,6 +1280,7 @@ export async function getFleetReportsData(
         projectId: r.project.id,
         projectCode: r.project.projectCode,
         projectName: r.project.projectName,
+        projectDescription: r.project.description,
         lifecycleStatus: r.project.lifecycleStatus,
         operationalStatus: r.operationalStatus,
         scheduleFrequency: r.scheduleFrequency,
