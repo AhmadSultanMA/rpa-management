@@ -12,8 +12,8 @@ import {
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import {
-  ACCESS_DENIED_ADMIN_ONLY,
-  authorizeAdmin,
+  ACCESS_DENIED_MANAGER_ONLY,
+  authorizeOperationalManager,
   authorizeProjectEdit,
 } from "@/lib/rbac-server";
 import { safeRevalidatePath } from "@/lib/revalidate";
@@ -99,7 +99,7 @@ const createProjectSchema = z.object({
 export async function createProjectAction(
   raw: z.input<typeof createProjectSchema>,
 ): Promise<ActionResult<{ id: string }>> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
 
   const parsed = createProjectSchema.safeParse(raw);
@@ -294,7 +294,7 @@ export async function updateProjectAction(
     patch.leadPicId !== undefined &&
     (patch.leadPicId || null) !== existingProj.leadPicId
   ) {
-    return { ok: false, error: ACCESS_DENIED_ADMIN_ONLY };
+    return { ok: false, error: ACCESS_DENIED_MANAGER_ONLY };
   }
 
   await withAudit(async (tx) => {
@@ -896,7 +896,7 @@ const deleteProjectSchema = z.object({
 export async function deleteProjectAction(
   raw: z.input<typeof deleteProjectSchema> | string,
 ): Promise<ActionResult<{ deletedCounts: ProjectCascadedCounts }>> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
 
   const payload = typeof raw === "string" ? { id: raw } : raw;

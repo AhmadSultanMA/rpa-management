@@ -187,7 +187,7 @@ Password default awal seluruh akun adalah `BsiRpa@2026!` (dapat diubah melalui `
 |---|---|---|---|
 | **ADMIN** | Semua 6 menu (`/`, `/projects`, `/infrastructure`, `/reports`, `/sync`, `/settings`) | Bebas ke seluruh rute | Penuh (Create, Edit, Delete, Reassign PIC, Sync Excel, Settings, PIC Directory) |
 | **OFFICER** | **2 menu**: `Manage Usecase` (`/projects`) & `Manage Robots` (`/infrastructure`) | Rute lain otomatis redirect ke `/projects` (kecuali preview/export Usecase Review) | Di **Manage Usecase**: hanya boleh mengedit/menyimpan use case dengan `leadPicId === user.picId` miliknya sendiri. Di **Manage Robots**: bebas menambah & mengedit jadwal/data robot (hapus robot & master server/license/SFTP tetap `ADMIN`). |
-| **REVIEWER** | **4 menu**: `Executive Dashboard` (`/`), `Manage Usecase` (`/projects`), `Manage Robots` (`/infrastructure`), `Reports` (`/reports`) | `/sync` & `/settings` otomatis redirect ke `/` | **Read-Only + Export**: bebas melihat seluruh data dan melakukan **Export Excel & PDF**, tetapi seluruh kontrol Create/Edit/Save/Delete disembunyikan dan ditolak di Server Actions. |
+| **REVIEWER** | **4 menu**: `Executive Dashboard` (`/`), `Manage Usecase` (`/projects`), `Manage Robots` (`/infrastructure`), `Reports` (`/reports`) | `/sync` & `/settings` otomatis redirect ke `/` | **Full CRUD + Export di seluruh 4 menu**: bebas Create/Edit/Delete seluruh use case (tanpa batas `leadPicId`, termasuk Business Impact, Interconnection, Task), Server/Robot/License/SFTP & jadwal bot, serta Export Excel/PDF. Mutasi khusus admin (`/sync` & `/settings`) tetap ditolak. |
 
 ---
 

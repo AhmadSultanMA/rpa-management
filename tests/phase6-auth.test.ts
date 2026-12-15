@@ -23,8 +23,8 @@ import {
 } from "@/lib/auth";
 import {
   ACCESS_DENIED_ADMIN_ONLY,
+  ACCESS_DENIED_MANAGER_ONLY,
   ACCESS_DENIED_PROJECT_OWNER,
-  ACCESS_DENIED_REVIEWER,
   canCreateOrDeleteProject,
   canEditProject,
   canManageInfraMaster,
@@ -37,6 +37,7 @@ import {
 import {
   createServerAction,
   createSftpEndpointAction,
+  deleteSftpEndpointAction,
 } from "@/server/actions/infra-actions";
 import { createPicAction } from "@/server/actions/pic-actions";
 import {
@@ -49,6 +50,7 @@ import {
   deleteRobotAction,
   upsertRobotAction,
 } from "@/server/actions/robot-actions";
+import { updatePhaseWeightsAction } from "@/server/actions/sync-actions";
 import {
   createTaskAction,
   updateTaskAction,
@@ -188,25 +190,26 @@ describe("Phase 6 Batch 2 — Role-Based Access Control (RBAC), PIC Ownership & 
 
     expect(canCreateOrDeleteProject(admin)).toBe(true);
     expect(canCreateOrDeleteProject(officer)).toBe(false);
-    expect(canCreateOrDeleteProject(reviewer)).toBe(false);
+    expect(canCreateOrDeleteProject(reviewer)).toBe(true);
 
     expect(canReassignProjectPic(admin)).toBe(true);
     expect(canReassignProjectPic(officer)).toBe(false);
-    expect(canReassignProjectPic(reviewer)).toBe(false);
+    expect(canReassignProjectPic(reviewer)).toBe(true);
 
     expect(canEditProject(officer, "pic-andhini")).toBe(true);
     expect(canEditProject(officer, "pic-faisal")).toBe(false);
     expect(canEditProject(officer, null)).toBe(false);
-    expect(canEditProject(reviewer, "pic-andhini")).toBe(false);
+    expect(canEditProject(reviewer, "pic-andhini")).toBe(true);
+    expect(canEditProject(reviewer, null)).toBe(true);
     expect(canEditProject(admin, null)).toBe(true);
 
     expect(canMutateRobots(admin)).toBe(true);
     expect(canMutateRobots(officer)).toBe(true);
-    expect(canMutateRobots(reviewer)).toBe(false);
+    expect(canMutateRobots(reviewer)).toBe(true);
 
     expect(canManageInfraMaster(admin)).toBe(true);
     expect(canManageInfraMaster(officer)).toBe(false);
-    expect(canManageInfraMaster(reviewer)).toBe(false);
+    expect(canManageInfraMaster(reviewer)).toBe(true);
   });
 
   let cleanupDb: (() => Promise<void>) | undefined;
@@ -367,32 +370,43 @@ describe("Phase 6 Batch 2 — Role-Based Access Control (RBAC), PIC Ownership & 
     await cleanupDb?.();
   });
 
-  it("blocks REVIEWER (Hendra) from all mutations across Projects, Tasks, Robots, Infrastructure, and Settings", async () => {
+  it("allows REVIEWER (Hendra) full CRUD on Usecase/Tasks/Robots/Infra with SyncAuditLog attribution, while blocking ADMIN-only Settings & Sync actions", async () => {
     __setSessionUserForTests(userHendra);
 
+    // 1. Full CRUD on Manage Usecase (unrestricted by leadPicId)
     const createProj = await createProjectAction({
-      projectName: "Illegal Reviewer Project",
+      projectName: "Reviewer Created Usecase",
+      businessUnit: "DBO",
+      costEfficiencyBefore: "Manual 10 jam",
+      costEfficiencyAfter: "Otomatis 15 menit",
     });
-    expect(createProj.ok).toBe(false);
-    expect(createProj.error).toBe(ACCESS_DENIED_REVIEWER);
+    expect(createProj.ok).toBe(true);
+    const createdProjId = createProj.data!.id;
 
-    const editProj = await updateProjectAction({
+    // Can edit any existing project regardless of leadPicId
+    const editOtherProj = await updateProjectAction({
       id: projAndhiniId,
-      description: "Reviewer trying to edit",
+      description: "Reviewed & updated by Hendra",
     });
-    expect(editProj.ok).toBe(false);
-    expect(editProj.error).toBe(ACCESS_DENIED_REVIEWER);
+    expect(editOtherProj.ok).toBe(true);
 
     const createTask = await createTaskAction({
-      projectId: projAndhiniId,
-      taskTitle: "Reviewer Task Attempt",
+      projectId: createdProjId,
+      taskTitle: "Reviewer Task on Usecase",
     });
-    expect(createTask.ok).toBe(false);
-    expect(createTask.error).toBe(ACCESS_DENIED_REVIEWER);
+    expect(createTask.ok).toBe(true);
 
+    const createConn = await createProjectInterconnectionAction({
+      projectId: createdProjId,
+      connectionName: "SFTP Reviewer",
+      ipAddress: "10.0.88.55",
+    });
+    expect(createConn.ok).toBe(true);
+
+    // 2. Full CRUD on Manage Robots & Infrastructure (Server, Robot, SFTP)
     const upsertBot = await upsertRobotAction({
-      robotName: "Reviewer Bot Attempt",
-      projectId: projAndhiniId,
+      robotName: "Reviewer Scheduled Bot",
+      projectId: createdProjId,
       serverId: prodServerId,
       scheduleFrequency: ScheduleFreq.DAILY,
       activeDays: ["MON"],
@@ -400,24 +414,54 @@ describe("Phase 6 Batch 2 — Role-Based Access Control (RBAC), PIC Ownership & 
       durationMinutes: 20,
       operationalStatus: BotStatus.PLANNED,
     });
-    expect(upsertBot.ok).toBe(false);
-    expect(upsertBot.error).toBe(ACCESS_DENIED_REVIEWER);
+    expect(upsertBot.ok).toBe(true);
+
+    const delBot = await deleteRobotAction(upsertBot.data!.id);
+    expect(delBot.ok).toBe(true);
 
     const createSftp = await createSftpEndpointAction({
       host: "10.0.88.99",
       port: 22,
       type: "SFTP",
     });
-    expect(createSftp.ok).toBe(false);
-    expect(createSftp.error).toBe(ACCESS_DENIED_REVIEWER);
+    expect(createSftp.ok).toBe(true);
 
+    const delSftp = await deleteSftpEndpointAction(createSftp.data!.id);
+    expect(delSftp.ok).toBe(true);
+
+    const delProj = await deleteProjectAction(createdProjId);
+    expect(delProj.ok).toBe(true);
+
+    // 3. Strictly blocked from ADMIN-only Sync & Settings mutations
     const createPic = await createPicAction({
       fullName: "Illegal Reviewer PIC",
       role: PicRole.VIEWER,
       team: PicTeam.OTHER,
     });
     expect(createPic.ok).toBe(false);
-    expect(createPic.error).toBe(ACCESS_DENIED_REVIEWER);
+    expect(createPic.error).toBe(ACCESS_DENIED_ADMIN_ONLY);
+
+    const saveWeights = await updatePhaseWeightsAction({
+      DEVELOPMENT: 40,
+      TMP: 10,
+      SIT_UAT: 25,
+      RCB: 10,
+      GO_LIVE: 15,
+    });
+    expect(saveWeights.ok).toBe(false);
+    expect(saveWeights.error).toBe(ACCESS_DENIED_ADMIN_ONLY);
+
+    // 4. Verify SyncAuditLog recorded Hendra's user.id and resolves actorName
+    const hendraAudits = await prisma.syncAuditLog.findMany({
+      where: { changedById: userHendra.id },
+    });
+    expect(hendraAudits.length).toBeGreaterThanOrEqual(5);
+
+    __setSessionUserForTests(userFaiq);
+    const syncData = await getSyncAndSettingsData();
+    expect(syncData.auditLogs.map((a) => a.actorName)).toContain(
+      "Hendra (REVIEWER)",
+    );
   });
 
   it("enforces OFFICER PIC ownership on Manage Usecase, permits Manage Robots scheduling, and records logged-in user in SyncAuditLog", async () => {
@@ -459,7 +503,7 @@ describe("Phase 6 Batch 2 — Role-Based Access Control (RBAC), PIC Ownership & 
       leadPicId: userFaisal.picId,
     });
     expect(hijackPic.ok).toBe(false);
-    expect(hijackPic.error).toBe(ACCESS_DENIED_ADMIN_ONLY);
+    expect(hijackPic.error).toBe(ACCESS_DENIED_MANAGER_ONLY);
 
     // 3. OFFICER forbidden from editing another PIC's project (Faisal) or unassigned project
     const otherPicEdit = await updateProjectAction({
@@ -488,11 +532,11 @@ describe("Phase 6 Batch 2 — Role-Based Access Control (RBAC), PIC Ownership & 
       projectName: "Officer New Project Attempt",
     });
     expect(createProj.ok).toBe(false);
-    expect(createProj.error).toBe(ACCESS_DENIED_ADMIN_ONLY);
+    expect(createProj.error).toBe(ACCESS_DENIED_MANAGER_ONLY);
 
     const delProj = await deleteProjectAction(projAndhiniId);
     expect(delProj.ok).toBe(false);
-    expect(delProj.error).toBe(ACCESS_DENIED_ADMIN_ONLY);
+    expect(delProj.error).toBe(ACCESS_DENIED_MANAGER_ONLY);
 
     const createSrv = await createServerAction({
       ipAddress: "10.0.88.20",
@@ -503,7 +547,7 @@ describe("Phase 6 Batch 2 — Role-Based Access Control (RBAC), PIC Ownership & 
       status: NodeStatus.ACTIVE,
     });
     expect(createSrv.ok).toBe(false);
-    expect(createSrv.error).toBe(ACCESS_DENIED_ADMIN_ONLY);
+    expect(createSrv.error).toBe(ACCESS_DENIED_MANAGER_ONLY);
 
     // 5. OFFICER allowed to register & edit Robot schedules in Manage Robots
     const addBot = await upsertRobotAction({
@@ -531,10 +575,10 @@ describe("Phase 6 Batch 2 — Role-Based Access Control (RBAC), PIC Ownership & 
     });
     expect(editBot.ok).toBe(true);
 
-    // Destructive robot deletion remains ADMIN-only
+    // Destructive robot deletion remains ADMIN / REVIEWER only
     const delBotAsOfficer = await deleteRobotAction(addBot.data!.id);
     expect(delBotAsOfficer.ok).toBe(false);
-    expect(delBotAsOfficer.error).toBe(ACCESS_DENIED_ADMIN_ONLY);
+    expect(delBotAsOfficer.error).toBe(ACCESS_DENIED_MANAGER_ONLY);
 
     // 6. Verify SyncAuditLog records Andhini's user.id (NOT static LOCAL_ADMIN_ACTOR_ID) & resolves full actorName
     const andhiniAudits = await prisma.syncAuditLog.findMany({

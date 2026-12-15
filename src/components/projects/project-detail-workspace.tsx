@@ -438,9 +438,7 @@ export function ProjectDetailWorkspace({
           <div className="flex flex-wrap items-center gap-2">
             {!canEdit && (
               <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                {currentUser?.role === "REVIEWER"
-                  ? "Read-Only View (REVIEWER)"
-                  : `Read-Only — PIC: ${project.leadPicName ?? "Unassigned"}`}
+                Read-Only — PIC: {project.leadPicName ?? "Unassigned"}
               </span>
             )}
             {canEdit && project.isUnregistered && (

@@ -3,10 +3,10 @@ import type { SessionUser } from "./auth";
 
 export const ACCESS_DENIED_UNAUTHENTICATED =
   "Akses ditolak: Silakan login terlebih dahulu.";
-export const ACCESS_DENIED_REVIEWER =
-  "Akses ditolak: Role REVIEWER hanya memiliki akses baca dan ekspor (read-only).";
 export const ACCESS_DENIED_ADMIN_ONLY =
   "Akses ditolak: Tindakan ini hanya dapat dilakukan oleh ADMIN.";
+export const ACCESS_DENIED_MANAGER_ONLY =
+  "Akses ditolak: Tindakan ini hanya dapat dilakukan oleh ADMIN atau REVIEWER.";
 export const ACCESS_DENIED_PROJECT_OWNER =
   "Akses ditolak: Anda hanya dapat mengedit use case yang ditugaskan kepada PIC Anda sendiri.";
 
@@ -101,13 +101,13 @@ export function isAdminUser(
 export function canCreateOrDeleteProject(
   user?: Pick<SessionUser, "role"> | null,
 ): boolean {
-  return user?.role === UserRole.ADMIN;
+  return user?.role === UserRole.ADMIN || user?.role === UserRole.REVIEWER;
 }
 
 export function canReassignProjectPic(
   user?: Pick<SessionUser, "role"> | null,
 ): boolean {
-  return user?.role === UserRole.ADMIN;
+  return user?.role === UserRole.ADMIN || user?.role === UserRole.REVIEWER;
 }
 
 export function canEditProject(
@@ -115,7 +115,9 @@ export function canEditProject(
   projectLeadPicId: string | null | undefined,
 ): boolean {
   if (!user) return false;
-  if (user.role === UserRole.ADMIN) return true;
+  if (user.role === UserRole.ADMIN || user.role === UserRole.REVIEWER) {
+    return true;
+  }
   if (user.role === UserRole.OFFICER) {
     return Boolean(
       user.picId && projectLeadPicId && user.picId === projectLeadPicId,
@@ -127,11 +129,15 @@ export function canEditProject(
 export function canMutateRobots(
   user?: Pick<SessionUser, "role"> | null,
 ): boolean {
-  return user?.role === UserRole.ADMIN || user?.role === UserRole.OFFICER;
+  return (
+    user?.role === UserRole.ADMIN ||
+    user?.role === UserRole.REVIEWER ||
+    user?.role === UserRole.OFFICER
+  );
 }
 
 export function canManageInfraMaster(
   user?: Pick<SessionUser, "role"> | null,
 ): boolean {
-  return user?.role === UserRole.ADMIN;
+  return user?.role === UserRole.ADMIN || user?.role === UserRole.REVIEWER;
 }

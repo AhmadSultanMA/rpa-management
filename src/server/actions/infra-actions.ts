@@ -12,7 +12,7 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { authorizeAdmin } from "@/lib/rbac-server";
+import { authorizeOperationalManager } from "@/lib/rbac-server";
 import { safeRevalidatePath } from "@/lib/revalidate";
 import {
   CapacityTier,
@@ -82,7 +82,7 @@ const serverInputSchema = z.object({
 export async function createServerAction(
   raw: z.input<typeof serverInputSchema>,
 ): Promise<ActionResult<{ id: string }>> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = serverInputSchema.safeParse(raw);
   if (!parsed.success) {
@@ -163,7 +163,7 @@ const updateServerSchema = serverInputSchema.extend({
 export async function updateServerAction(
   raw: z.input<typeof updateServerSchema>,
 ): Promise<ActionResult<{ capacityLevel?: string; capacityWarning?: string }>> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = updateServerSchema.safeParse(raw);
   if (!parsed.success) {
@@ -319,7 +319,7 @@ export async function updateServerStatusAction(
   id: string,
   status: NodeStatus,
 ): Promise<ActionResult> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = serverStatusSchema.safeParse({ id, status });
   if (!parsed.success) {
@@ -359,7 +359,7 @@ const deleteServerSchema = z.object({
 export async function deleteServerAction(
   raw: z.input<typeof deleteServerSchema> | string,
 ): Promise<ActionResult<{ blockers?: ServerDeleteBlockers }>> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
   const payload = typeof raw === "string" ? { id: raw } : raw;
   const parsed = deleteServerSchema.safeParse(payload);
@@ -431,7 +431,7 @@ const createLicenseSchema = z.object({
 export async function createLicenseAction(
   raw: z.input<typeof createLicenseSchema>,
 ): Promise<ActionResult<{ id: string; healthStatus: LicenseHealthStatus }>> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = createLicenseSchema.safeParse(raw);
   if (!parsed.success) {
@@ -507,7 +507,7 @@ export async function updateLicenseAction(
     impactWarning?: string;
   }>
 > {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = updateLicenseFullSchema.safeParse(raw);
   if (!parsed.success) {
@@ -625,7 +625,7 @@ const updateLicenseExpirySchema = z.object({
 export async function updateLicenseExpiryAction(
   raw: z.input<typeof updateLicenseExpirySchema>,
 ): Promise<ActionResult> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = updateLicenseExpirySchema.safeParse(raw);
   if (!parsed.success) {
@@ -677,7 +677,7 @@ const deleteLicenseSchema = z.object({
 export async function deleteLicenseAction(
   raw: z.input<typeof deleteLicenseSchema> | string,
 ): Promise<ActionResult<{ attachedRobots?: Array<{ id: string; robotName: string }> }>> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
   const payload = typeof raw === "string" ? { id: raw, unassignFirst: false } : raw;
   const parsed = deleteLicenseSchema.safeParse(payload);
@@ -741,7 +741,7 @@ const sftpSchema = z.object({
 export async function createSftpEndpointAction(
   raw: z.input<typeof sftpSchema>,
 ): Promise<ActionResult<{ id: string }>> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = sftpSchema.safeParse(raw);
   if (!parsed.success) {
@@ -795,7 +795,7 @@ const updateSftpSchema = sftpSchema.extend({
 export async function updateSftpEndpointAction(
   raw: z.input<typeof updateSftpSchema>,
 ): Promise<ActionResult> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
   const parsed = updateSftpSchema.safeParse(raw);
   if (!parsed.success) {
@@ -861,7 +861,7 @@ const deleteSftpSchema = z.object({
 export async function deleteSftpEndpointAction(
   raw: z.input<typeof deleteSftpSchema> | string,
 ): Promise<ActionResult> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
   const payload = typeof raw === "string" ? { id: raw } : raw;
   const parsed = deleteSftpSchema.safeParse(payload);

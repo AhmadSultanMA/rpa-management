@@ -10,7 +10,10 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { authorizeAdmin, authorizeRobotMutation } from "@/lib/rbac-server";
+import {
+  authorizeOperationalManager,
+  authorizeRobotMutation,
+} from "@/lib/rbac-server";
 import { safeRevalidatePath } from "@/lib/revalidate";
 import { formatMinuteWib } from "@/lib/format";
 import { validateEnvironmentIsolation } from "../domain/capacity-guard/capacity";
@@ -380,7 +383,7 @@ const deleteRobotSchema = z.object({
 export async function deleteRobotAction(
   raw: z.input<typeof deleteRobotSchema> | string,
 ): Promise<ActionResult<{ deletedRunSlots: number }>> {
-  const guard = await authorizeAdmin();
+  const guard = await authorizeOperationalManager();
   if (!guard.ok) return { ok: false, error: guard.error };
 
   const payload = typeof raw === "string" ? { id: raw } : raw;
