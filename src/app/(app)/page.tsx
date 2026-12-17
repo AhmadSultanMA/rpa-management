@@ -321,8 +321,8 @@ async function DashboardContent({
       </Card>
 
       {/* Alerts Grid: Live Bot Collisions, Overdue Tasks, Expiring/Expired Licenses */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="hidden">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <div>
               <CardTitle className="text-sm font-semibold">

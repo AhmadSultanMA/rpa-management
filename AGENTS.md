@@ -1,3 +1,7 @@
+Gunakan **Serena MCP** (`find_symbol`, `replace_symbol_body`, dll.) untuk menelusuri dan mengedit fungsi atau komponen spesifik tanpa membaca seluruh isi file agar penggunaan token lebih hemat.
+
+Gunakan **Postgres MCP** untuk memeriksa struktur tabel, memverifikasi data hasil seed/migrasi di database `rpamanagement`, dan mengecek relasi data secara read-only sebelum menulis atau mengubah query.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
