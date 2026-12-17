@@ -20,7 +20,7 @@ import {
   getProjectDetailData,
   getProjectsData,
 } from "@/server/services/queries";
-import { CORE_ASP_PICS } from "@/lib/tokens";
+import { CORE_ASP_PICS, IDG_LABEL, isDevelopedByIdg } from "@/lib/tokens";
 import {
   generateFleetScheduleWorkbook,
   generateFleetUtilizationWorkbook,
@@ -574,5 +574,22 @@ describe("Phase 5 — 1 Project/1 PIC Auto-Sync & Unified FIFO 24h Robot Timelin
       type: "buffer",
     });
     expect(schedWb.SheetNames).toEqual(["Robot Automation Schedule"]);
+  });
+
+  it("evaluates isDevelopedByIdg single-condition indicator accurately across valid names and empty placeholders", () => {
+    expect(IDG_LABEL).toBe("Developed by IDG");
+    expect(isDevelopedByIdg("Budi Santoso")).toBe(true);
+    expect(isDevelopedByIdg("  Budi Santoso  ")).toBe(true);
+    expect(isDevelopedByIdg(null)).toBe(false);
+    expect(isDevelopedByIdg(undefined)).toBe(false);
+    expect(isDevelopedByIdg("")).toBe(false);
+    expect(isDevelopedByIdg("   ")).toBe(false);
+    expect(isDevelopedByIdg("-")).toBe(false);
+    expect(isDevelopedByIdg("—")).toBe(false);
+    expect(isDevelopedByIdg("–")).toBe(false);
+    expect(isDevelopedByIdg("N/A")).toBe(false);
+    expect(isDevelopedByIdg("na")).toBe(false);
+    expect(isDevelopedByIdg("None")).toBe(false);
+    expect(isDevelopedByIdg("null")).toBe(false);
   });
 });

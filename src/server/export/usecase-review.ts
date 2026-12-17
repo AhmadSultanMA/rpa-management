@@ -16,6 +16,7 @@ export interface UsecaseReviewRow {
   projectName: string;
   businessUnit: string;
   leadPicName: string;
+  picIdgName: string | null;
   status: LifecycleStatus;
   statusLabel: string;
   overallProgress: number;
@@ -193,6 +194,7 @@ export async function buildUsecaseReviewRows(
       projectName: p.projectName,
       businessUnit: p.businessUnit ?? "—",
       leadPicName: p.leadPic?.fullName ?? "Unassigned",
+      picIdgName: p.picIdgName,
       status: p.lifecycleStatus,
       statusLabel: LIFECYCLE_META[p.lifecycleStatus]?.label ?? p.lifecycleStatus,
       overallProgress: p.overallProgress,

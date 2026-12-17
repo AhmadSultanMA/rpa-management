@@ -5,7 +5,13 @@ import { PrintToolbar } from "@/components/reports/print-toolbar";
 import { parseGlobalFilters } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
 import { enforceRouteAccess } from "@/lib/rbac-server";
-import { BOT_STATUS_META, ENV_LABELS, LIFECYCLE_META } from "@/lib/tokens";
+import {
+  BOT_STATUS_META,
+  ENV_LABELS,
+  IDG_LABEL,
+  isDevelopedByIdg,
+  LIFECYCLE_META,
+} from "@/lib/tokens";
 import { todayUtc, toIsoDate } from "@/server/excel/normalize/dates";
 import { buildComplianceReportData } from "@/server/export/compliance-report";
 import {
@@ -427,6 +433,13 @@ async function ReportBody({
                           <div className="mt-0.5 font-semibold text-slate-900">
                             {row.projectName}
                           </div>
+                          {isDevelopedByIdg(row.picIdgName) && (
+                            <div className="mt-0.5">
+                              <span className="inline-block rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
+                                {IDG_LABEL}
+                              </span>
+                            </div>
+                          )}
                           <div className="mt-0.5 text-[10px] text-slate-500">
                             PIC: {row.leadPicName}
                           </div>

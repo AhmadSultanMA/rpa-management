@@ -79,6 +79,8 @@ import {
 } from "@/lib/rbac";
 import {
   CORE_ASP_PICS,
+  IDG_LABEL,
+  isDevelopedByIdg,
   LIFECYCLE_META,
   PHASE_LABELS,
   PRIORITY_META,
@@ -488,6 +490,11 @@ export function ProjectDetailWorkspace({
               {project.businessUnit && (
                 <span className="rounded bg-muted/70 px-2 py-0.5 text-[11px] font-medium">
                   {project.businessUnit}
+                </span>
+              )}
+              {isDevelopedByIdg(project.picIdgName) && (
+                <span className="inline-flex items-center rounded-md border border-slate-300/80 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+                  {IDG_LABEL}
                 </span>
               )}
             </div>

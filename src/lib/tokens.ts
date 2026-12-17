@@ -25,6 +25,25 @@ export const CORE_ASP_PICS = [
   "Silvia Ayu Anggraeini",
 ] as const;
 
+export const IDG_LABEL = "Developed by IDG" as const;
+
+const EMPTY_PIC_PLACEHOLDERS = new Set([
+  "-",
+  "—",
+  "–",
+  "n/a",
+  "na",
+  "none",
+  "null",
+]);
+
+export function isDevelopedByIdg(picIdgName?: string | null): boolean {
+  if (!picIdgName) return false;
+  const trimmed = picIdgName.trim();
+  if (!trimmed) return false;
+  return !EMPTY_PIC_PLACEHOLDERS.has(trimmed.toLowerCase());
+}
+
 /** Semantic tokens specified in rpa-web-ui-ux §2 */
 export const LIFECYCLE_META: Record<
   LifecycleStatus,

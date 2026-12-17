@@ -40,7 +40,13 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { SessionUser } from "@/lib/auth";
 import { canCreateOrDeleteProject, canEditProject } from "@/lib/rbac";
-import { CORE_ASP_PICS, LIFECYCLE_META, PRIORITY_META } from "@/lib/tokens";
+import {
+  CORE_ASP_PICS,
+  IDG_LABEL,
+  isDevelopedByIdg,
+  LIFECYCLE_META,
+  PRIORITY_META,
+} from "@/lib/tokens";
 import {
   createProjectAction,
   updateProjectAction,
@@ -962,6 +968,11 @@ export function ProjectsWorkspace({
                         className="flex flex-wrap items-center gap-2 font-medium text-foreground hover:text-primary"
                       >
                         <span>{p.projectName}</span>
+                        {isDevelopedByIdg(p.picIdgName) && (
+                          <span className="inline-flex items-center rounded-md border border-slate-300/80 bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+                            {IDG_LABEL}
+                          </span>
+                        )}
                         {p.isUnregistered && (
                           <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                             <AlertTriangleIcon className="size-2.5" /> Unregistered
