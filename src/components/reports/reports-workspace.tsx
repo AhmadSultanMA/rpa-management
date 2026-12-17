@@ -25,7 +25,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BOT_STATUS_META, ENV_LABELS, LIFECYCLE_META } from "@/lib/tokens";
+import {
+  BOT_STATUS_META,
+  ENV_LABELS,
+  getScheduleSlotTone,
+  LIFECYCLE_META,
+  SCHEDULE_SLOT_LEGEND,
+} from "@/lib/tokens";
 import {
   formatRoleShort,
   formatScheduleBotStatusLabel,
@@ -379,11 +385,13 @@ export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
             <span>
               Matriks jadwal 24 jam WIB per server robot berdasarkan hasil penempatan <strong>FIFO Timeline Engine</strong>.
             </span>
-            <div className="flex items-center gap-3 text-[11px]">
-              <span className="inline-flex items-center gap-1">
-                <span className="size-2.5 rounded-xs border border-[#00A39D]/40 bg-[#00A39D]/20" />
-                Slot Jam Aktif
-              </span>
+            <div className="flex flex-wrap items-center gap-3 text-[11px]">
+              {SCHEDULE_SLOT_LEGEND.map((item) => (
+                <span key={item.label} className="inline-flex items-center gap-1">
+                  <span className={`size-2.5 rounded-xs border ${item.swatchClass}`} />
+                  {item.label}
+                </span>
+              ))}
             </div>
           </div>
 
@@ -535,13 +543,14 @@ function ServerScheduleGroupRows({
             {SCHEDULE_HOURS_ORDER.map((h) => {
               const slots = job.hourlySlots[h] ?? [];
               const isActive = slots.length > 0;
+              const slotTone = isActive
+                ? getScheduleSlotTone(job.lifecycleStatus, job.operationalStatus)
+                : null;
               return (
                 <td
                   key={h}
                   className={`border-r border-border/40 px-1 py-1.5 text-center font-mono text-[10px] tabular-nums last:border-r-0 ${
-                    isActive
-                      ? "bg-[#00A39D]/15 font-semibold text-[#006D68] dark:bg-[#00A39D]/25 dark:text-[#5eead4]"
-                      : ""
+                    slotTone ? `${slotTone.cellClass} font-semibold` : ""
                   }`}
                   title={
                     isActive

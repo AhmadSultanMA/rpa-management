@@ -20,7 +20,12 @@ import {
   getProjectDetailData,
   getProjectsData,
 } from "@/server/services/queries";
-import { CORE_ASP_PICS, IDG_LABEL, isDevelopedByIdg } from "@/lib/tokens";
+import {
+  CORE_ASP_PICS,
+  getScheduleSlotTone,
+  IDG_LABEL,
+  isDevelopedByIdg,
+} from "@/lib/tokens";
 import {
   generateFleetScheduleWorkbook,
   generateFleetUtilizationWorkbook,
@@ -591,5 +596,26 @@ describe("Phase 5 — 1 Project/1 PIC Auto-Sync & Unified FIFO 24h Robot Timelin
     expect(isDevelopedByIdg("na")).toBe(false);
     expect(isDevelopedByIdg("None")).toBe(false);
     expect(isDevelopedByIdg("null")).toBe(false);
+  });
+
+  it("maps schedule slot colors with lifecycleStatus priority before robot operationalStatus", () => {
+    // 1. DEVELOPMENT + PLANNED -> Biru
+    expect(getScheduleSlotTone("DEVELOPMENT", "PLANNED").tone).toBe("blue");
+    // 2. SIT_UAT + PLANNED (plus pre-live phases) -> Kuning/Amber
+    expect(getScheduleSlotTone("SIT_UAT", "PLANNED").tone).toBe("amber");
+    expect(getScheduleSlotTone("RCB", "PLANNED").tone).toBe("amber");
+    expect(getScheduleSlotTone("DEPLOYMENT", "PLANNED").tone).toBe("amber");
+    expect(getScheduleSlotTone("TMP", "PLANNED").tone).toBe("amber");
+    expect(getScheduleSlotTone("PTR", "PLANNED").tone).toBe("amber");
+    // 3. LIVE + ACTIVE -> Hijau
+    expect(getScheduleSlotTone("LIVE", "ACTIVE").tone).toBe("emerald");
+    // 4. NOT_STARTED + PLANNED -> Abu-abu
+    expect(getScheduleSlotTone("NOT_STARTED", "PLANNED").tone).toBe("slate");
+    expect(getScheduleSlotTone("NOT_STARTED", "ACTIVE").tone).toBe("slate");
+    // 5. ON_HOLD + INACTIVE -> Merah lembut
+    expect(getScheduleSlotTone("ON_HOLD", "INACTIVE").tone).toBe("rose");
+    // Additional Priority 2 checks
+    expect(getScheduleSlotTone("FS_MEETING", "ERROR").tone).toBe("rose");
+    expect(getScheduleSlotTone("WAITING_CR", "MAINTENANCE").tone).toBe("amber");
   });
 });

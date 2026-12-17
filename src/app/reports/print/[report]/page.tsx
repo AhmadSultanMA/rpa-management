@@ -8,9 +8,11 @@ import { enforceRouteAccess } from "@/lib/rbac-server";
 import {
   BOT_STATUS_META,
   ENV_LABELS,
+  getScheduleSlotTone,
   IDG_LABEL,
   isDevelopedByIdg,
   LIFECYCLE_META,
+  SCHEDULE_SLOT_LEGEND,
 } from "@/lib/tokens";
 import { todayUtc, toIsoDate } from "@/server/excel/normalize/dates";
 import { buildComplianceReportData } from "@/server/export/compliance-report";
@@ -698,8 +700,20 @@ async function ReportBody({
                 Robot Automation Schedule (Per Server → Usecase)
               </h1>
             </div>
-            <div className="font-mono text-[10px] text-slate-500">
-              Tanggal: {generatedDate} • {data.servers.length} Server Robot
+            <div className="flex flex-col items-end gap-1">
+              <div className="font-mono text-[10px] text-slate-500">
+                Tanggal: {generatedDate} • {data.servers.length} Server Robot
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2.5 text-[10px] text-slate-600 print:[print-color-adjust:exact] [-webkit-print-color-adjust:exact]">
+                {SCHEDULE_SLOT_LEGEND.map((item) => (
+                  <span key={item.label} className="inline-flex items-center gap-1">
+                    <span
+                      className={`size-2.5 rounded-xs border print:[print-color-adjust:exact] [-webkit-print-color-adjust:exact] ${item.swatchClass}`}
+                    />
+                    {item.label}
+                  </span>
+                ))}
+              </div>
             </div>
           </header>
 
@@ -778,12 +792,18 @@ async function ReportBody({
                         {SCHEDULE_HOURS_ORDER.map((h) => {
                           const slots = job.hourlySlots[h] ?? [];
                           const isActive = slots.length > 0;
+                          const slotTone = isActive
+                            ? getScheduleSlotTone(
+                                job.lifecycleStatus,
+                                job.operationalStatus,
+                              )
+                            : null;
                           return (
                             <td
                               key={h}
-                              className={`border-r p-0.5 text-center font-mono text-[8px] last:border-r-0 ${
-                                isActive
-                                  ? "bg-teal-50 font-semibold text-teal-800"
+                              className={`border-r p-0.5 text-center font-mono text-[8px] last:border-r-0 print:[print-color-adjust:exact] [-webkit-print-color-adjust:exact] ${
+                                slotTone
+                                  ? `${slotTone.cellClass} font-semibold`
                                   : ""
                               }`}
                             >

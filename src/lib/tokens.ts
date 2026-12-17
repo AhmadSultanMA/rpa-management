@@ -278,3 +278,119 @@ export const ENV_LABELS: Record<Environment, string> = {
   DEVELOPMENT: "Development",
   PC_LOCAL: "PC Local",
 };
+
+export interface ScheduleSlotTone {
+  tone: "blue" | "amber" | "emerald" | "slate" | "rose";
+  label: string;
+  cellClass: string;
+  swatchClass: string;
+}
+
+const SCHEDULE_TONE_STYLES: Record<ScheduleSlotTone["tone"], Omit<ScheduleSlotTone, "tone" | "label">> = {
+  blue: {
+    cellClass:
+      "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-500/20 dark:text-blue-200 dark:border-blue-500/35",
+    swatchClass:
+      "bg-blue-100 border-blue-300 dark:bg-blue-500/30 dark:border-blue-400/50",
+  },
+  amber: {
+    cellClass:
+      "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-500/35",
+    swatchClass:
+      "bg-amber-100 border-amber-300 dark:bg-amber-500/30 dark:border-amber-400/50",
+  },
+  emerald: {
+    cellClass:
+      "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-500/35",
+    swatchClass:
+      "bg-emerald-100 border-emerald-300 dark:bg-emerald-500/30 dark:border-emerald-400/50",
+  },
+  slate: {
+    cellClass:
+      "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-500/20 dark:text-slate-300 dark:border-slate-500/35",
+    swatchClass:
+      "bg-slate-100 border-slate-300 dark:bg-slate-500/30 dark:border-slate-400/50",
+  },
+  rose: {
+    cellClass:
+      "bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-500/20 dark:text-rose-200 dark:border-rose-500/35",
+    swatchClass:
+      "bg-rose-100 border-rose-300 dark:bg-rose-500/30 dark:border-rose-400/50",
+  },
+};
+
+export const SCHEDULE_SLOT_LEGEND: Array<{
+  label: string;
+  swatchClass: string;
+}> = [
+  { label: "Biru = Development", swatchClass: SCHEDULE_TONE_STYLES.blue.swatchClass },
+  {
+    label: "Kuning = SIT-UAT / Pra-Live",
+    swatchClass: SCHEDULE_TONE_STYLES.amber.swatchClass,
+  },
+  { label: "Hijau = Live", swatchClass: SCHEDULE_TONE_STYLES.emerald.swatchClass },
+  {
+    label: "Abu-abu = Planned / Belum Aktif",
+    swatchClass: SCHEDULE_TONE_STYLES.slate.swatchClass,
+  },
+  { label: "Merah = On Hold", swatchClass: SCHEDULE_TONE_STYLES.rose.swatchClass },
+];
+
+/**
+ * Resolves 24-hour schedule cell colors with Priority 1: Project LifecycleStatus,
+ * Priority 2: Robot BotStatus (only when lifecycleStatus is pre-dev or null).
+ */
+export function getScheduleSlotTone(
+  lifecycleStatus?: LifecycleStatus | null,
+  operationalStatus?: BotStatus | null,
+): ScheduleSlotTone {
+  // Priority 1: project.lifecycleStatus
+  switch (lifecycleStatus) {
+    case "DEVELOPMENT":
+      return { tone: "blue", label: "Development", ...SCHEDULE_TONE_STYLES.blue };
+    case "SIT_UAT":
+    case "RCB":
+    case "DEPLOYMENT":
+    case "TMP":
+    case "PTR":
+      return {
+        tone: "amber",
+        label: "SIT-UAT / Pra-Live",
+        ...SCHEDULE_TONE_STYLES.amber,
+      };
+    case "LIVE":
+      return { tone: "emerald", label: "Live", ...SCHEDULE_TONE_STYLES.emerald };
+    case "ON_HOLD":
+      return { tone: "rose", label: "On Hold", ...SCHEDULE_TONE_STYLES.rose };
+    case "RETIRED":
+      return {
+        tone: "slate",
+        label: "Retired",
+        cellClass:
+          "bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-500/20 dark:text-slate-300 dark:border-slate-500/35",
+        swatchClass: SCHEDULE_TONE_STYLES.slate.swatchClass,
+      };
+    default:
+      break;
+  }
+
+  // Priority 2: robot.operationalStatus (when lifecycleStatus is NOT_STARTED, FS_MEETING, WAITING_CR, or null)
+  switch (operationalStatus) {
+    case "ERROR":
+      return { tone: "rose", label: "Error", ...SCHEDULE_TONE_STYLES.rose };
+    case "MAINTENANCE":
+      return {
+        tone: "amber",
+        label: "Maintenance",
+        ...SCHEDULE_TONE_STYLES.amber,
+      };
+    case "PLANNED":
+    case "INACTIVE":
+    default:
+      return {
+        tone: "slate",
+        label: "Planned / Belum Aktif",
+        ...SCHEDULE_TONE_STYLES.slate,
+      };
+  }
+}
