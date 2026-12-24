@@ -426,8 +426,10 @@ export function ProjectDetailWorkspace({
 
   return (
     <div className="space-y-5">
-      {/* Top Breadcrumb + Header Controls */}
-      <div className="space-y-3 rounded-xl border bg-card p-4">
+      <Tabs defaultValue="workspace" className="w-full gap-0">
+        {/* Sticky Breadcrumb + Header Controls + Main Tabs */}
+        <div className="sticky -top-4 z-10 -mx-4 space-y-3 border-b bg-background px-4 pt-4 pb-3 md:-top-6 md:-mx-6 md:px-6 md:pt-6">
+          <div className="space-y-3 rounded-xl border bg-card p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             href="/projects"
@@ -595,27 +597,26 @@ export function ProjectDetailWorkspace({
             </div>
           </div>
         </div>
-      </div>
+          </div>
 
-      {/* Main Tabs: PIC Workspace, PIC Timeline, Overview & Bots */}
-      <Tabs defaultValue="workspace" className="w-full">
-        <TabsList>
-          <TabsTrigger value="workspace">
-            <CheckSquareIcon className="size-3.5" />
-            PIC Workspace ({project.tasks.length})
-          </TabsTrigger>
-          <TabsTrigger value="timeline">
-            <CalendarRangeIcon className="size-3.5" />
-            PIC Timeline
-          </TabsTrigger>
-          <TabsTrigger value="overview">
-            <InfoIcon className="size-3.5" />
-            Overview &amp; Bots ({project.robots.length})
-          </TabsTrigger>
-        </TabsList>
+          <TabsList>
+            <TabsTrigger value="workspace">
+              <CheckSquareIcon className="size-3.5" />
+              PIC Workspace ({project.tasks.length})
+            </TabsTrigger>
+            <TabsTrigger value="timeline">
+              <CalendarRangeIcon className="size-3.5" />
+              PIC Timeline
+            </TabsTrigger>
+            <TabsTrigger value="overview">
+              <InfoIcon className="size-3.5" />
+              Overview &amp; Bots ({project.robots.length})
+            </TabsTrigger>
+          </TabsList>
+        </div>
 
         {/* TAB 1: PIC WORKSPACE (1 Project - 1 PIC - Many Tasks, NO Slider) */}
-        <TabsContent value="workspace" className="space-y-4 pt-3">
+        <TabsContent value="workspace" className="space-y-4 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-500/30 bg-teal-500/5 px-3 py-2 text-xs">
             <div className="flex items-center gap-2">
               <UserCheckIcon className="size-4 text-teal-600 dark:text-teal-400" />

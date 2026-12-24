@@ -4,7 +4,6 @@ import { useState, useTransition } from "react";
 import { UserRole } from "@prisma/client";
 import { useTheme } from "next-themes";
 import {
-  BotIcon,
   LogOutIcon,
   MenuIcon,
   MoonIcon,
@@ -20,6 +19,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { logoutAction } from "@/server/actions/auth-actions";
+import { AuraLogo } from "./aura-logo";
 import { SidebarNav } from "./sidebar";
 
 export interface ShellPicOption {
@@ -57,7 +57,7 @@ export function TopNavbar({
   const [isPending, startTransition] = useTransition();
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b bg-background/95 px-4 backdrop-blur-xs">
+    <header className="z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background px-4 print:hidden">
       <div className="flex items-center gap-2.5">
         <div className="lg:hidden">
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
@@ -70,9 +70,9 @@ export function TopNavbar({
             </SheetTrigger>
             <SheetContent side="left" className="w-72 p-0">
               <SheetHeader className="border-b px-4 py-3">
-                <SheetTitle className="flex items-center gap-2 text-sm font-semibold">
-                  <BotIcon className="size-4 text-emerald-500" />
-                  RPA Management Platform
+                <SheetTitle className="flex items-center gap-2.5 text-sm font-bold tracking-tight">
+                  <AuraLogo size="sm" />
+                  <span>AURA</span>
                 </SheetTitle>
               </SheetHeader>
               <SidebarNav
@@ -86,7 +86,7 @@ export function TopNavbar({
 
         <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
           <span className="inline-block size-2 rounded-full bg-emerald-500" />
-          <span>BSI IT Wholesale &amp; Automation — Single Source of Truth</span>
+          <span>BSI IT Operations &amp; Internal Application Services — Single Source of Truth</span>
         </div>
       </div>
 

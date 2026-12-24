@@ -24,7 +24,7 @@ const DEFAULT_USERS: Array<{
   {
     username: "andhini",
     fullName: "Andhini Widyasari Putri",
-    role: UserRole.OFFICER,
+    role: UserRole.ADMIN,
     picFullName: "Andhini Widyasari Putri",
   },
   {

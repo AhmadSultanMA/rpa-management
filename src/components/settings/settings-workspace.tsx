@@ -87,26 +87,28 @@ export function SettingsWorkspace({
   }));
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">
-          PIC Directory, Governance &amp; Alias Dictionaries
-        </h1>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-          Manage canonical PIC profiles, SDLC phase roll-up weights, server RAM capacity tiers, and Excel alias mappings
-        </p>
-      </div>
+    <div className="space-y-4">
+      <Tabs defaultValue="pics" className="w-full gap-0">
+        <div className="sticky -top-4 z-10 -mx-4 space-y-3 border-b bg-background px-4 pt-4 pb-3 md:-top-6 md:-mx-6 md:px-6 md:pt-6">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">
+              PIC Directory, Governance &amp; Alias Dictionaries
+            </h1>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+              Manage canonical PIC profiles, SDLC phase roll-up weights, server RAM capacity tiers, and Excel alias mappings
+            </p>
+          </div>
 
-      <Tabs defaultValue="pics" className="w-full">
-        <TabsList>
-          <TabsTrigger value="pics">PIC Directory ({pics.length})</TabsTrigger>
-          <TabsTrigger value="aliases">Alias Dictionaries</TabsTrigger>
-          <TabsTrigger value="thresholds">
-            Weights &amp; Capacity Tiers
-          </TabsTrigger>
-        </TabsList>
+          <TabsList>
+            <TabsTrigger value="pics">PIC Directory ({pics.length})</TabsTrigger>
+            <TabsTrigger value="aliases">Alias Dictionaries</TabsTrigger>
+            <TabsTrigger value="thresholds">
+              Weights &amp; Capacity Tiers
+            </TabsTrigger>
+          </TabsList>
+        </div>
 
-        <TabsContent value="pics" className="pt-3">
+        <TabsContent value="pics" className="pt-4">
           <PicDirectory pics={picDirectoryItems} />
         </TabsContent>
 

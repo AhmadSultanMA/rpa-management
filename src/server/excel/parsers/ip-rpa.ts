@@ -4,7 +4,6 @@ import {
   NodeStatus,
   ServerRole,
 } from "@prisma/client";
-import { normalizeDate } from "../normalize/dates";
 import { parseDiskTotal, parseGb, parseInt0 } from "../normalize/specs";
 import { parseEnvironment, parseNodeStatus } from "../normalize/status";
 import { cleanLine, cleanText, toBool } from "../normalize/text";
@@ -297,25 +296,11 @@ export function parseIpRpaSheet(sheet: SheetAccessor): IpRpaParseResult {
       const targetIp = cleanLine(sheet.val(r, 3));
       if (!targetHost && !targetIp) continue;
 
-      // Start Inject (col 4) and Expired (col 5) are vertically merged across each account block
-      const startRes = normalizeDate(sheet.mergedVal(r, 4), true);
-      const expRes = normalizeDate(sheet.mergedVal(r, 5), true);
-
-      const acctSlug = (currentM365Account ?? "unknown").split("@")[0].toUpperCase();
-      const hostSlug = (targetHost ?? targetIp ?? `ROW${r}`).toUpperCase();
-
-      licenses.push({
-        licenseCode: `M365:${acctSlug}:${hostSlug}`,
-        vendor: "Microsoft 365",
-        licenseType: LicenseType.M365,
-        account: currentM365Account,
-        startDate: startRes.date,
-        expiryDate: expRes.date,
-        targetHostname: targetHost,
-        targetIp,
-        notes: currentM365Account ? `Account: ${currentM365Account}` : null,
-        sourceRowRef: sheet.ref(r, 2),
-      });
+      const hostLabel = targetHost ?? targetIp ?? `ROW${r}`;
+      const acctLabel = currentM365Account ? ` (${currentM365Account})` : "";
+      warnings.push(
+        `[${sheet.ref(r, 2)}] Skipped legacy M365 license row "${hostLabel}"${acctLabel} — LicenseType.M365 is deprecated and no longer imported.`,
+      );
     }
   }
 

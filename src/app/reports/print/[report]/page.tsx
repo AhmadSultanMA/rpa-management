@@ -525,7 +525,7 @@ async function ReportBody({
                 </table>
 
                 <footer className="mt-2 flex items-center justify-between text-[10px] text-slate-500">
-                  <span>BSI IT Wholesale &amp; Automation — Single Source of Truth</span>
+                  <span>BSI IT Operations &amp; Internal Application Services — Single Source of Truth</span>
                   <span className="font-mono font-semibold">
                     Halaman {pageIndex + 1} / {totalPages}
                   </span>

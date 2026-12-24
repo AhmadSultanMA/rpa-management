@@ -45,7 +45,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMinuteWib } from "@/lib/format";
-import { BOT_STATUS_META, ENV_LABELS } from "@/lib/tokens";
+import { BOT_STATUS_META, ENV_LABELS, LICENSE_TYPE_META } from "@/lib/tokens";
 import {
   deleteRobotAction,
   updateRobotStatusAction,
@@ -637,7 +637,7 @@ export function RobotsWorkspace({
                   <option value="">Auto (Server UiPath License)</option>
                   {licenses.map((l) => (
                     <option key={l.id} value={l.id}>
-                      {l.licenseCode} ({l.vendor} • {l.licenseType})
+                      {l.licenseCode} ({l.vendor} • {LICENSE_TYPE_META[l.licenseType]?.label ?? l.licenseType})
                     </option>
                   ))}
                 </select>

@@ -27,9 +27,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "RPA Management Platform",
+  title: "AURA : Automation & RPA Analytics - Dashboard",
   description:
-    "Enterprise RPA Project, PIC Workload, Bot Scheduler & Infrastructure Platform",
+    "AURA : Automation & RPA Analytics - Dashboard — Enterprise RPA Project, PIC Workload, Bot Scheduler & Infrastructure Platform",
 };
 
 export default function RootLayout({

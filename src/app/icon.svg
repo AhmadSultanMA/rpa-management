@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="auraBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00C4BC" />
+      <stop offset="55%" stop-color="#008E88" />
+      <stop offset="100%" stop-color="#005652" />
+    </linearGradient>
+    <linearGradient id="auraGold" x1="38" y1="12" x2="54" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDB94E" />
+      <stop offset="100%" stop-color="#F7941D" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#auraBg)" />
+  <circle cx="32" cy="32" r="22" stroke="white" stroke-opacity="0.22" stroke-width="1.5" stroke-dasharray="4 4" />
+  <path
+    d="M19.5 47L29.6 18.2C30.4 16 33.6 16 34.4 18.2L44.5 47"
+    stroke="white"
+    stroke-width="5.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M24 37.5H40"
+    stroke="white"
+    stroke-width="4.4"
+    stroke-linecap="round"
+  />
+  <circle cx="47.5" cy="17" r="4.8" fill="url(#auraGold)" />
+</svg>

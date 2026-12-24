@@ -1,6 +1,7 @@
 import {
   BotStatus,
   Environment,
+  LicenseType,
   LifecycleStatus,
   PhaseType,
   Priority,
@@ -261,6 +262,37 @@ export const BOT_STATUS_META: Record<
     label: "Forced Collision / Error",
     badgeClass:
       "bg-rose-500/15 text-rose-700 border-rose-500/35 dark:text-rose-300 font-semibold",
+  },
+};
+
+export const LICENSE_TYPE_META: Record<
+  LicenseType,
+  { label: string; badgeClass: string }
+> = {
+  UNATTENDED: {
+    label: "Unattended",
+    badgeClass:
+      "bg-[#00A39D]/15 text-[#006D68] border-[#00A39D]/35 dark:text-[#5eead4]",
+  },
+  ATTENDED: {
+    label: "Attended",
+    badgeClass:
+      "bg-blue-500/15 text-blue-700 border-blue-500/30 dark:text-blue-300",
+  },
+  STUDIO: {
+    label: "Studio",
+    badgeClass:
+      "bg-amber-500/15 text-amber-700 border-amber-500/30 dark:text-amber-300",
+  },
+  ORCHESTRATOR: {
+    label: "Orchestrator",
+    badgeClass:
+      "bg-teal-600/15 text-teal-800 border-teal-600/35 dark:text-teal-300",
+  },
+  DATABASE: {
+    label: "Database",
+    badgeClass:
+      "bg-indigo-500/15 text-indigo-700 border-indigo-500/30 dark:text-indigo-300",
   },
 };
 

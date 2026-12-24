@@ -35,7 +35,7 @@ export function evaluateLicenseExpiry(
   return { status: "Expired", daysRemaining: delta };
 }
 
-/** Validate Unattended license single-machine binding (unless Concurrent). */
+/** Validate Unattended license single-machine binding. */
 export function validateLicenseBinding(
   licenseType: LicenseType,
   boundServerIds: string[],

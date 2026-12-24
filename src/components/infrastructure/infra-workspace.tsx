@@ -19,6 +19,7 @@ import {
   ChevronsUpDownIcon,
   ClockIcon,
   CpuIcon,
+  DatabaseIcon,
   HardDriveIcon,
   KeyRoundIcon,
   NetworkIcon,
@@ -72,7 +73,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { SessionUser } from "@/lib/auth";
 import { formatMinuteWib } from "@/lib/format";
 import { canManageInfraMaster, canMutateRobots } from "@/lib/rbac";
-import { BOT_STATUS_META, ENV_LABELS } from "@/lib/tokens";
+import { BOT_STATUS_META, ENV_LABELS, LICENSE_TYPE_META } from "@/lib/tokens";
 import {
   createLicenseAction,
   createServerAction,
@@ -206,8 +207,7 @@ const LICENSE_TYPES: LicenseType[] = [
   "ATTENDED",
   "STUDIO",
   "ORCHESTRATOR",
-  "M365",
-  "CONCURRENT",
+  "DATABASE",
 ];
 
 const WEEKDAY_CODES = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"] as const;
@@ -277,6 +277,7 @@ export function InfraWorkspace({
 }) {
   const canEditBots = canMutateRobots(currentUser);
   const canEditInfra = canManageInfraMaster(currentUser);
+  const [activeTab, setActiveTab] = useState<string>("servers");
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [expandedBotServers, setExpandedBotServers] = useState<Set<string>>(
@@ -733,76 +734,151 @@ export function InfraWorkspace({
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">
-          Infrastructure, Licenses &amp; Endpoints (IP RPA &amp; SFTP)
-        </h1>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-          <span className="font-mono font-medium tabular-nums">
-            {servers.length}
-          </span>{" "}
-          server/VM nodes •{" "}
-          <span className="font-mono font-medium tabular-nums">
-            {licenses.length}
-          </span>{" "}
-          licenses •{" "}
-          <span className="font-mono font-medium tabular-nums">
-            {sftpEndpoints.length}
-          </span>{" "}
-          SFTP endpoints (credential-free)
-        </p>
-      </div>
-
-      <Tabs defaultValue="servers" className="w-full">
-        <TabsList>
-          <TabsTrigger value="servers">
-            <ServerIcon className="size-3.5" /> Server Nodes ({servers.length})
-          </TabsTrigger>
-          <TabsTrigger value="bot-map">
-            <BotIcon className="size-3.5" /> Timeline
-          </TabsTrigger>
-          <TabsTrigger value="licenses">
-            <KeyRoundIcon className="size-3.5" /> Licenses ({licenses.length})
-          </TabsTrigger>
-          <TabsTrigger value="sftp">
-            <NetworkIcon className="size-3.5" /> SFTP Reference (
-            {sftpEndpoints.length})
-          </TabsTrigger>
-        </TabsList>
-
-        {/* 1. SERVER NODES TAB */}
-        <TabsContent value="servers" className="space-y-3 pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {(
-                [
-                  ["ALL", `All (${servers.length})`],
-                  ["ROBOT_UNATTENDED", "Unattended Bots"],
-                  ["ROBOT_ATTENDED", "Attended Bots"],
-                  ["ORCHESTRATOR", "Orchestrator"],
-                  ["DATABASE", "Database"],
-                  ["STUDIO", "Studio Dev PCs"],
-                ] as const
-              ).map(([val, label]) => (
-                <Button
-                  key={val}
-                  size="xs"
-                  variant={roleFilter === val ? "default" : "outline"}
-                  onClick={() => setRoleFilter(val)}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
-
-            {canEditInfra && (
-              <Button size="sm" onClick={openCreateServer}>
-                <PlusIcon className="size-4" />
-                Add Server Node
-              </Button>
-            )}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full gap-0">
+        <div className="sticky -top-4 z-10 -mx-4 space-y-3 border-b bg-background px-4 pt-4 pb-3 md:-top-6 md:-mx-6 md:px-6 md:pt-6">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">
+              Infrastructure, Licenses &amp; Endpoints (IP RPA &amp; SFTP)
+            </h1>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+              <span className="font-mono font-medium tabular-nums">
+                {servers.length}
+              </span>{" "}
+              server/VM nodes •{" "}
+              <span className="font-mono font-medium tabular-nums">
+                {licenses.length}
+              </span>{" "}
+              licenses •{" "}
+              <span className="font-mono font-medium tabular-nums">
+                {sftpEndpoints.length}
+              </span>{" "}
+              SFTP endpoints (credential-free)
+            </p>
           </div>
 
+          <TabsList>
+            <TabsTrigger value="servers">
+              <ServerIcon className="size-3.5" /> Server Nodes ({servers.length})
+            </TabsTrigger>
+            <TabsTrigger value="bot-map">
+              <BotIcon className="size-3.5" /> Timeline
+            </TabsTrigger>
+            <TabsTrigger value="licenses">
+              <KeyRoundIcon className="size-3.5" /> Licenses ({licenses.length})
+            </TabsTrigger>
+            <TabsTrigger value="sftp">
+              <NetworkIcon className="size-3.5" /> SFTP Reference (
+              {sftpEndpoints.length})
+            </TabsTrigger>
+          </TabsList>
+
+          {/* Active Tab Sticky Toolbar (filters + Add/Register controls) */}
+          {activeTab === "servers" && (() => {
+            const countByRole = (role: ServerRole) =>
+              servers.filter((s) => s.role === role).length;
+            return (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    ["ALL", `All (${servers.length})`],
+                    ["ROBOT_UNATTENDED", `Unattended Bots (${countByRole("ROBOT_UNATTENDED")})`],
+                    ["ROBOT_ATTENDED", `Attended Bots (${countByRole("ROBOT_ATTENDED")})`],
+                    ["ORCHESTRATOR", `Orchestrator (${countByRole("ORCHESTRATOR")})`],
+                    ["DATABASE", `Database (${countByRole("DATABASE")})`],
+                    ["STUDIO", `Studio Dev PCs (${countByRole("STUDIO")})`],
+                  ] as const
+                ).map(([val, label]) => (
+                  <Button
+                    key={val}
+                    size="xs"
+                    variant={roleFilter === val ? "default" : "outline"}
+                    onClick={() => setRoleFilter(val)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+
+              {canEditInfra && (
+                <Button size="sm" onClick={openCreateServer}>
+                  <PlusIcon className="size-4" />
+                  Add Server Node
+                </Button>
+              )}
+            </div>
+            );
+          })()}
+
+          {activeTab === "bot-map" && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                Struktur terpadu <strong>1 Server — 1 Bot Runner — Banyak Jobs</strong> menggunakan mesin FIFO 24 jam (1.440 menit/hari), lengkap dengan register/edit bot &amp; pemetaan slot kosong.
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={allBotServersExpanded || botTimelineServers.length === 0}
+                  onClick={() =>
+                    setExpandedBotServers(
+                      new Set(botTimelineServers.map((s) => s.id)),
+                    )
+                  }
+                >
+                  <ChevronsUpDownIcon className="size-3.5" />
+                  Expand All
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={allBotServersCollapsed}
+                  onClick={() => setExpandedBotServers(new Set())}
+                >
+                  <ChevronsDownUpIcon className="size-3.5" />
+                  Collapse All
+                </Button>
+                {canEditBots && (
+                  <Button size="sm" onClick={() => openCreateBot()}>
+                    <PlusIcon className="size-4" />
+                    Register Bot Job
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === "licenses" && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                Inline expiry edits &amp; full license management automatically trigger Capacity Guard compliance evaluation.
+              </p>
+              {canEditInfra && (
+                <Button size="sm" onClick={openCreateLicense}>
+                  <PlusIcon className="size-4" />
+                  Add License
+                </Button>
+              )}
+            </div>
+          )}
+
+          {activeTab === "sftp" && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                Operational SFTP/FTP endpoint registry. Usernames &amp; passwords are strictly excluded by governance policy.
+              </p>
+              {canEditInfra && (
+                <Button size="sm" onClick={openCreateSftp}>
+                  <PlusIcon className="size-4" />
+                  Add SFTP Endpoint
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 1. SERVER NODES TAB */}
+        <TabsContent value="servers" className="space-y-3 pt-4">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {visibleServers.map((srv) => (
               <Card
@@ -916,43 +992,7 @@ export function InfraWorkspace({
         </TabsContent>
 
         {/* 1B. 1 SERVER -> 1 BOT -> MANY JOBS + 24H FREE / IDLE SLOT MAP */}
-        <TabsContent value="bot-map" className="space-y-3 pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">
-              Struktur terpadu <strong>1 Server — 1 Bot Runner — Banyak Jobs</strong> menggunakan mesin FIFO 24 jam (1.440 menit/hari), lengkap dengan register/edit bot &amp; pemetaan slot kosong.
-            </p>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={allBotServersExpanded || botTimelineServers.length === 0}
-                onClick={() =>
-                  setExpandedBotServers(
-                    new Set(botTimelineServers.map((s) => s.id)),
-                  )
-                }
-              >
-                <ChevronsUpDownIcon className="size-3.5" />
-                Expand All
-              </Button>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={allBotServersCollapsed}
-                onClick={() => setExpandedBotServers(new Set())}
-              >
-                <ChevronsDownUpIcon className="size-3.5" />
-                Collapse All
-              </Button>
-              {canEditBots && (
-                <Button size="sm" onClick={() => openCreateBot()}>
-                  <PlusIcon className="size-4" />
-                  Register Bot Job
-                </Button>
-              )}
-            </div>
-          </div>
-
+        <TabsContent value="bot-map" className="space-y-3 pt-4">
           <div className="space-y-2.5">
             {botTimelineServers.map((srv) => {
               const tl = srv.botTimeline;
@@ -1163,19 +1203,7 @@ export function InfraWorkspace({
         </TabsContent>
 
         {/* 2. LICENSES TAB */}
-        <TabsContent value="licenses" className="space-y-3 pt-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">
-              Inline expiry edits &amp; full license management automatically trigger Capacity Guard compliance evaluation.
-            </p>
-            {canEditInfra && (
-              <Button size="sm" onClick={openCreateLicense}>
-                <PlusIcon className="size-4" />
-                Add License
-              </Button>
-            )}
-          </div>
-
+        <TabsContent value="licenses" className="space-y-3 pt-4">
           <div className="overflow-hidden rounded-xl border bg-card">
             <Table>
               <TableHeader>
@@ -1200,10 +1228,17 @@ export function InfraWorkspace({
                       {lic.licenseCode}
                     </TableCell>
                     <TableCell className="py-2 text-xs">
-                      <span className="font-medium">{lic.vendor}</span> •{" "}
-                      <span className="text-muted-foreground">
-                        {lic.licenseType}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium">{lic.vendor}</span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium leading-none ${LICENSE_TYPE_META[lic.licenseType]?.badgeClass ?? ""}`}
+                        >
+                          {lic.licenseType === "DATABASE" && (
+                            <DatabaseIcon className="size-2.5" />
+                          )}
+                          {LICENSE_TYPE_META[lic.licenseType]?.label ?? lic.licenseType}
+                        </span>
+                      </div>
                     </TableCell>
                     <TableCell className="py-2 font-mono text-xs tabular-nums">
                       {lic.hostname} ({lic.ipAddress})
@@ -1282,19 +1317,7 @@ export function InfraWorkspace({
         </TabsContent>
 
         {/* 3. SFTP REFERENCE TAB (Host, Port, Type, Description ONLY — No Credentials!) */}
-        <TabsContent value="sftp" className="space-y-3 pt-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">
-              Operational SFTP/FTP endpoint registry. Usernames &amp; passwords are strictly excluded by governance policy.
-            </p>
-            {canEditInfra && (
-              <Button size="sm" onClick={openCreateSftp}>
-                <PlusIcon className="size-4" />
-                Add SFTP Endpoint
-              </Button>
-            )}
-          </div>
-
+        <TabsContent value="sftp" className="space-y-3 pt-4">
           <div className="overflow-hidden rounded-xl border bg-card">
             <Table>
               <TableHeader>
@@ -1921,7 +1944,7 @@ export function InfraWorkspace({
                   required
                   value={licVendor}
                   onChange={(e) => setLicVendor(e.target.value)}
-                  placeholder="UiPath / Microsoft 365"
+                  placeholder="UiPath / Oracle / SQL Server"
                   className="h-8 text-xs"
                 />
               </div>
@@ -1937,7 +1960,7 @@ export function InfraWorkspace({
                 >
                   {LICENSE_TYPES.map((lt) => (
                     <option key={lt} value={lt}>
-                      {lt}
+                      {LICENSE_TYPE_META[lt].label}
                     </option>
                   ))}
                 </select>

@@ -74,7 +74,7 @@ export function GlobalFilterBar({
     "h-8 rounded-lg border border-input bg-background px-2 text-xs text-foreground outline-none focus:border-ring";
 
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b bg-muted/25 px-4 py-2">
+    <div className="z-20 flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-4 py-2 print:hidden">
       <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <FilterIcon className="size-3.5" />
         <span className="hidden sm:inline">Cross-Filter:</span>

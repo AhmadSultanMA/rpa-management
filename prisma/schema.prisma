@@ -118,8 +118,7 @@ enum LicenseType {
   ATTENDED
   STUDIO
   ORCHESTRATOR
-  M365
-  CONCURRENT
+  DATABASE
 }
 
 enum ScheduleFreq {

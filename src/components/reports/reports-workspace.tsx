@@ -197,80 +197,82 @@ export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
   };
 
   return (
-    <div className="space-y-5">
-      {/* Header & Actions */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="text-[11px] font-semibold tracking-wider text-[#00A39D] uppercase">
-            Bank Syariah Indonesia • Operational Fleet Reports
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            RPA Fleet Reports (Per Server)
-          </h1>
-          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            Laporan operasional berbasis <strong>1 Server / Robot → Banyak Project / Usecase</strong> dengan perhitungan FIFO 24 jam (1.440 menit/hari)
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border bg-background p-0.5">
-            {(
-              [
-                ["ALL", `All (${data.servers.length})`],
-                ["ROBOT_UNATTENDED", "Unattended"],
-                ["ROBOT_ATTENDED", "Attended"],
-              ] as const
-            ).map(([val, label]) => (
-              <Button
-                key={val}
-                type="button"
-                size="xs"
-                variant={roleFilter === val ? "default" : "ghost"}
-                onClick={() => setRoleFilter(val)}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-
-          <a
-            href={excelHref}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-3 text-xs font-medium hover:bg-muted"
-          >
-            <DownloadIcon className="size-3.5" />
-            Export Excel (.xlsx)
-          </a>
-
-          <Link
-            href={pdfHref}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#00A39D] px-3 text-xs font-medium text-white hover:bg-[#008C87]"
-          >
-            <PrinterIcon className="size-3.5" />
-            Export PDF (Landscape)
-          </Link>
-        </div>
-      </div>
-
+    <div className="space-y-4">
       <Tabs
         value={activeTab}
         onValueChange={(v) =>
           setActiveTab(v === "schedule" ? "schedule" : "utilization")
         }
-        className="w-full"
+        className="w-full gap-0"
       >
-        <TabsList>
-          <TabsTrigger value="utilization">
-            <ActivityIcon className="size-3.5" />
-            Utilisasi RPA ({filteredServers.length} Server)
-          </TabsTrigger>
-          <TabsTrigger value="schedule">
-            <CalendarRangeIcon className="size-3.5" />
-            Robot Automation Schedule
-          </TabsTrigger>
-        </TabsList>
+        <div className="sticky -top-4 z-10 -mx-4 space-y-3 border-b bg-background px-4 pt-4 pb-3 md:-top-6 md:-mx-6 md:px-6 md:pt-6">
+          {/* Header & Actions */}
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-semibold tracking-wider text-[#00A39D] uppercase">
+                Bank Syariah Indonesia • Operational Fleet Reports
+              </div>
+              <h1 className="text-2xl font-bold tracking-tight">
+                RPA Fleet Reports (Per Server)
+              </h1>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                Laporan operasional berbasis <strong>1 Server / Robot → Banyak Project / Usecase</strong> dengan perhitungan FIFO 24 jam (1.440 menit/hari)
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg border bg-background p-0.5">
+                {(
+                  [
+                    ["ALL", `All (${data.servers.length})`],
+                    ["ROBOT_UNATTENDED", "Unattended"],
+                    ["ROBOT_ATTENDED", "Attended"],
+                  ] as const
+                ).map(([val, label]) => (
+                  <Button
+                    key={val}
+                    type="button"
+                    size="xs"
+                    variant={roleFilter === val ? "default" : "ghost"}
+                    onClick={() => setRoleFilter(val)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+
+              <a
+                href={excelHref}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-3 text-xs font-medium hover:bg-muted"
+              >
+                <DownloadIcon className="size-3.5" />
+                Export Excel (.xlsx)
+              </a>
+
+              <Link
+                href={pdfHref}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#00A39D] px-3 text-xs font-medium text-white hover:bg-[#008C87]"
+              >
+                <PrinterIcon className="size-3.5" />
+                Export PDF (Landscape)
+              </Link>
+            </div>
+          </div>
+
+          <TabsList>
+            <TabsTrigger value="utilization">
+              <ActivityIcon className="size-3.5" />
+              Utilisasi RPA ({filteredServers.length} Server)
+            </TabsTrigger>
+            <TabsTrigger value="schedule">
+              <CalendarRangeIcon className="size-3.5" />
+              Robot Automation Schedule
+            </TabsTrigger>
+          </TabsList>
+        </div>
 
         {/* TAB 1: UTILISASI RPA (4 KPI CARDS + 2-COLUMN SERVER GRID) */}
-        <TabsContent value="utilization" className="space-y-5 pt-3">
+        <TabsContent value="utilization" className="space-y-5 pt-4">
           {/* 4 Corporate KPI Cards */}
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Card className="border-t-2 border-t-[#00A39D]">

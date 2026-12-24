@@ -117,8 +117,8 @@ describe("Excel Workbook Parsers (real source fixture)", () => {
     expect(ipRes.servers).toHaveLength(41); // 28 robot + 4 orch/db + 9 studio
 
     const m365 = ipRes.licenses.filter((l) => l.vendor === "Microsoft 365");
-    expect(m365).toHaveLength(13);
-    expect(m365.every((l) => toIsoDate(l.expiryDate) === "2025-06-10")).toBe(true);
+    expect(m365).toHaveLength(0);
+    expect(ipRes.warnings.some((w) => w.includes("M365"))).toBe(true);
 
     const uipath = ipRes.licenses.filter((l) => l.vendor === "UiPath");
     expect(uipath.every((l) => l.expiryDate === null)).toBe(true);

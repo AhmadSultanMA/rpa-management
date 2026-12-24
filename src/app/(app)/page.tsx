@@ -44,7 +44,7 @@ async function DashboardContent({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-2">
+      <div className="sticky -top-4 z-10 -mx-4 flex flex-wrap items-end justify-between gap-2 border-b bg-background px-4 pt-4 pb-3 md:-top-6 md:-mx-6 md:px-6 md:pt-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Executive Dashboard</h1>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
@@ -427,7 +427,7 @@ async function DashboardContent({
                 License Expiration Watch
               </CardTitle>
               <CardDescription className="text-xs">
-                Expired M365 &amp; H-30 warnings ({kpis.unknownLicensesCount} UiPath dates unset)
+                Expired &amp; H-30 warnings ({kpis.unknownLicensesCount} UiPath dates unset)
               </CardDescription>
             </div>
             <Link
