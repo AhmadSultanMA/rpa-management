@@ -77,7 +77,7 @@ export default function LoginPage() {
 
           <div className="relative mt-8 flex items-center gap-2 border-t border-white/15 pt-4 text-[11px] text-teal-100/80">
             <ShieldCheckIcon className="size-3.5 shrink-0 text-[#FDB94E]" />
-            <span>IT Operations &amp; Internal Application Services • Single Source of Truth</span>
+            <span>IT Operations &amp; Internal Application Services</span>
           </div>
         </section>
 

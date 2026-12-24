@@ -86,7 +86,7 @@ export function TopNavbar({
 
         <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
           <span className="inline-block size-2 rounded-full bg-emerald-500" />
-          <span>BSI IT Operations &amp; Internal Application Services — Single Source of Truth</span>
+          <span>BSI IT Operations &amp; Internal Application Services</span>
         </div>
       </div>
 
