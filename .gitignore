@@ -72,6 +72,7 @@ instruksi.md
 
 # Panduan deployment internal
 /DEPLOY.md
+/MIGRATION_GUIDE.md
 
 # Kredensial & rahasia tambahan
 .env.*

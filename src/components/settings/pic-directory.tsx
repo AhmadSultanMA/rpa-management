@@ -1,10 +1,13 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { PicRole, PicTeam } from "@prisma/client";
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
+  ChevronRightIcon,
+  Loader2Icon,
   PencilIcon,
   PlusIcon,
   PowerIcon,
@@ -13,6 +16,7 @@ import {
   UsersIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { LIFECYCLE_META, TASK_STATUS_META } from "@/lib/tokens";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -41,7 +45,9 @@ import {
 import {
   createPicAction,
   deletePicAction,
+  getPicDeleteReferencesAction,
   PicDeleteBlockers,
+  PicDeleteReferencesDto,
   togglePicActiveAction,
   updatePicAction,
 } from "@/server/actions/pic-actions";
@@ -92,6 +98,12 @@ export function PicDirectory({ pics }: { pics: PicDirectoryItemDto[] }) {
   // Delete confirmation modal state
   const [deleteTarget, setDeleteTarget] = useState<PicDirectoryItemDto | null>(null);
   const [serverBlockers, setServerBlockers] = useState<PicDeleteBlockers | null>(null);
+  const [refDetails, setRefDetails] = useState<PicDeleteReferencesDto | null>(null);
+  const [refLoading, setRefLoading] = useState(false);
+  const [refError, setRefError] = useState<string | null>(null);
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   const openCreate = () => {
     setEditingPic(null);
@@ -123,7 +135,62 @@ export function PicDirectory({ pics }: { pics: PicDirectoryItemDto[] }) {
       ...pic.counts,
       total,
     });
+    setRefDetails(null);
+    setRefError(null);
+    setExpandedSections(new Set());
+    setRefLoading(true);
+    void getPicDeleteReferencesAction(pic.id)
+      .then((res) => {
+        if (!res.ok || !res.data) {
+          setRefError(res.error ?? "Gagal memuat detail relasi PIC.");
+          return;
+        }
+        setRefDetails(res.data);
+        setServerBlockers(res.data.blockers);
+      })
+      .catch(() => {
+        setRefError("Gagal memuat detail relasi PIC.");
+      })
+      .finally(() => {
+        setRefLoading(false);
+      });
   };
+
+  const toggleExpandSection = (key: string) => {
+    setExpandedSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const groupedTimelines = useMemo(() => {
+    if (!refDetails) return [];
+    const map = new Map<
+      string,
+      {
+        projectId: string;
+        projectCode: string;
+        projectName: string;
+        phases: string[];
+      }
+    >();
+    for (const tl of refDetails.timelines) {
+      const existing = map.get(tl.project.id);
+      if (existing) {
+        if (!existing.phases.includes(tl.phase)) existing.phases.push(tl.phase);
+      } else {
+        map.set(tl.project.id, {
+          projectId: tl.project.id,
+          projectCode: tl.project.projectCode,
+          projectName: tl.project.projectName,
+          phases: [tl.phase],
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [refDetails]);
 
   const filteredPics = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -298,26 +365,24 @@ export function PicDirectory({ pics }: { pics: PicDirectoryItemDto[] }) {
                     pic.counts.timelines +
                     pic.counts.servers;
 
+                  const mutedCls = !pic.isActive ? "opacity-65" : "";
                   return (
-                    <TableRow
-                      key={pic.id}
-                      className={!pic.isActive ? "opacity-65" : undefined}
-                    >
-                      <TableCell className="py-2 text-xs">
+                    <TableRow key={pic.id}>
+                      <TableCell className={`py-2 text-xs ${mutedCls}`}>
                         <div className="font-semibold">{pic.fullName}</div>
                         <div className="font-mono text-[11px] text-muted-foreground">
                           {pic.email ?? "No email set"}
                         </div>
                       </TableCell>
 
-                      <TableCell className="py-2 text-xs">
+                      <TableCell className={`py-2 text-xs ${mutedCls}`}>
                         <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium">
                           {pic.team}
                         </span>{" "}
                         <span className="text-muted-foreground">{pic.role}</span>
                       </TableCell>
 
-                      <TableCell className="py-2 text-xs">
+                      <TableCell className={`py-2 text-xs ${mutedCls}`}>
                         {pic.isActive ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
                             <CheckCircle2Icon className="size-3" />
@@ -330,7 +395,9 @@ export function PicDirectory({ pics }: { pics: PicDirectoryItemDto[] }) {
                         )}
                       </TableCell>
 
-                      <TableCell className="py-2 font-mono text-[11px] tabular-nums text-muted-foreground">
+                      <TableCell
+                        className={`py-2 font-mono text-[11px] tabular-nums text-muted-foreground ${mutedCls}`}
+                      >
                         {totalRefs === 0 ? (
                           <span>0 relations</span>
                         ) : (
@@ -341,8 +408,8 @@ export function PicDirectory({ pics }: { pics: PicDirectoryItemDto[] }) {
                         )}
                       </TableCell>
 
-                      <TableCell className="py-2 text-right">
-                        <div className="inline-flex items-center gap-1">
+                      <TableCell className="py-2 text-right opacity-100">
+                        <div className="inline-flex items-center gap-1.5">
                           <Button
                             size="xs"
                             variant="outline"
@@ -354,9 +421,13 @@ export function PicDirectory({ pics }: { pics: PicDirectoryItemDto[] }) {
                           </Button>
                           <Button
                             size="xs"
-                            variant="outline"
                             disabled={isPending}
                             onClick={() => handleToggleActive(pic)}
+                            className={
+                              pic.isActive
+                                ? "w-[108px] justify-center border border-rose-600 bg-rose-600 text-white hover:bg-rose-700 active:bg-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:border-rose-500 dark:bg-rose-600 dark:hover:bg-rose-500"
+                                : "w-[108px] justify-center border border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:border-emerald-500 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                            }
                           >
                             <PowerIcon className="size-3" />
                             {pic.isActive ? "Deactivate" : "Activate"}
@@ -470,10 +541,19 @@ export function PicDirectory({ pics }: { pics: PicDirectoryItemDto[] }) {
           if (!open) {
             setDeleteTarget(null);
             setServerBlockers(null);
+            setRefDetails(null);
+            setRefError(null);
+            setExpandedSections(new Set());
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent
+          className={
+            serverBlockers && serverBlockers.total > 0
+              ? "sm:max-w-xl"
+              : "sm:max-w-md"
+          }
+        >
           {deleteTarget && (
             <div className="space-y-3">
               <DialogHeader>
@@ -487,25 +567,306 @@ export function PicDirectory({ pics }: { pics: PicDirectoryItemDto[] }) {
               </DialogHeader>
 
               {serverBlockers && serverBlockers.total > 0 ? (
-                <div className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs">
+                <div className="space-y-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs">
                   <div className="font-semibold text-rose-700 dark:text-rose-300">
                     Deletion Blocked ({serverBlockers.total} active references):
                   </div>
-                  <ul className="list-inside list-disc space-y-0.5 font-mono text-[11px] tabular-nums">
-                    <li>Assigned To-Do Tasks: {serverBlockers.tasks}</li>
-                    <li>Baseline Tasks: {serverBlockers.baselineTasks}</li>
-                    <li>Manage Usecases (PIC Dev): {serverBlockers.ledProjects}</li>
-                    <li>SDLC Timeline Phases: {serverBlockers.timelines}</li>
-                    <li>Infrastructure Servers: {serverBlockers.servers}</li>
-                  </ul>
+
+                  {refLoading ? (
+                    <div className="flex items-center gap-2 py-2 text-[11px] text-muted-foreground">
+                      <Loader2Icon className="size-3.5 animate-spin" />
+                      Memuat detail relasi...
+                    </div>
+                  ) : refError ? (
+                    <div className="rounded border border-rose-500/40 bg-background/80 px-2.5 py-2 text-[11px] text-rose-700 dark:text-rose-300">
+                      {refError}
+                    </div>
+                  ) : null}
+
+                  <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                    {/* 1. Assigned To-Do Tasks */}
+                    <div>
+                      <div className="font-mono text-[11px] font-medium tabular-nums">
+                        • Assigned To-Do Tasks: {serverBlockers.tasks}
+                      </div>
+                      {refDetails && refDetails.tasks.length > 0 && (() => {
+                        const isExpanded = expandedSections.has("tasks");
+                        const items = isExpanded
+                          ? refDetails.tasks
+                          : refDetails.tasks.slice(0, 10);
+                        return (
+                          <div className="mt-1 ml-3 space-y-1 border-l border-rose-500/25 pl-2.5">
+                            {items.map((t) => (
+                              <Link
+                                key={t.id}
+                                href={`/projects/${t.project.id}`}
+                                className="flex items-start justify-between gap-2 rounded-md border border-border/60 bg-background/80 px-2 py-1 text-[11px] transition hover:border-[#00A39D]/50 hover:bg-background"
+                              >
+                                <span className="min-w-0">
+                                  <span className="font-medium text-foreground">
+                                    {t.taskTitle}
+                                  </span>
+                                  <span className="block truncate font-mono text-[10px] text-muted-foreground">
+                                    {t.project.projectCode} · {t.project.projectName}
+                                  </span>
+                                </span>
+                                <span className="flex shrink-0 items-center gap-1">
+                                  <span
+                                    className={`rounded-full border px-1.5 py-0.5 text-[10px] leading-none ${TASK_STATUS_META[t.status]?.badgeClass ?? ""}`}
+                                  >
+                                    {TASK_STATUS_META[t.status]?.label ?? t.status}
+                                  </span>
+                                  <ChevronRightIcon className="size-3 text-muted-foreground" />
+                                </span>
+                              </Link>
+                            ))}
+                            {refDetails.tasks.length > 10 && (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandSection("tasks")}
+                                className="text-[11px] font-medium text-[#00A39D] hover:underline"
+                              >
+                                {isExpanded
+                                  ? "Tampilkan ringkas"
+                                  : `Lihat semua (${refDetails.tasks.length})`}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    {/* 2. Baseline Tasks */}
+                    <div>
+                      <div className="font-mono text-[11px] font-medium tabular-nums">
+                        • Baseline Tasks: {serverBlockers.baselineTasks}
+                      </div>
+                      {refDetails && refDetails.baselineTasks.length > 0 && (() => {
+                        const isExpanded = expandedSections.has("baselineTasks");
+                        const items = isExpanded
+                          ? refDetails.baselineTasks
+                          : refDetails.baselineTasks.slice(0, 10);
+                        return (
+                          <div className="mt-1 ml-3 space-y-1 border-l border-rose-500/25 pl-2.5">
+                            {items.map((t) => (
+                              <Link
+                                key={t.id}
+                                href={`/projects/${t.project.id}`}
+                                className="flex items-start justify-between gap-2 rounded-md border border-border/60 bg-background/80 px-2 py-1 text-[11px] transition hover:border-[#00A39D]/50 hover:bg-background"
+                              >
+                                <span className="min-w-0">
+                                  <span className="font-medium text-foreground">
+                                    {t.taskTitle}
+                                  </span>
+                                  <span className="block truncate font-mono text-[10px] text-muted-foreground">
+                                    {t.project.projectCode} · {t.project.projectName}
+                                  </span>
+                                </span>
+                                <span className="flex shrink-0 items-center gap-1">
+                                  <span
+                                    className={`rounded-full border px-1.5 py-0.5 text-[10px] leading-none ${TASK_STATUS_META[t.status]?.badgeClass ?? ""}`}
+                                  >
+                                    {TASK_STATUS_META[t.status]?.label ?? t.status}
+                                  </span>
+                                  <ChevronRightIcon className="size-3 text-muted-foreground" />
+                                </span>
+                              </Link>
+                            ))}
+                            {refDetails.baselineTasks.length > 10 && (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandSection("baselineTasks")}
+                                className="text-[11px] font-medium text-[#00A39D] hover:underline"
+                              >
+                                {isExpanded
+                                  ? "Tampilkan ringkas"
+                                  : `Lihat semua (${refDetails.baselineTasks.length})`}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    {/* 3. Manage Usecases (PIC Dev) */}
+                    <div>
+                      <div className="font-mono text-[11px] font-medium tabular-nums">
+                        • Manage Usecases (PIC Dev): {serverBlockers.ledProjects}
+                      </div>
+                      {refDetails && refDetails.ledProjects.length > 0 && (() => {
+                        const isExpanded = expandedSections.has("ledProjects");
+                        const items = isExpanded
+                          ? refDetails.ledProjects
+                          : refDetails.ledProjects.slice(0, 10);
+                        return (
+                          <div className="mt-1 ml-3 space-y-1 border-l border-rose-500/25 pl-2.5">
+                            {items.map((p) => (
+                              <Link
+                                key={p.id}
+                                href={`/projects/${p.id}`}
+                                className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/80 px-2 py-1 text-[11px] transition hover:border-[#00A39D]/50 hover:bg-background"
+                              >
+                                <span className="min-w-0 truncate">
+                                  <span className="font-mono font-semibold text-foreground">
+                                    {p.projectCode}
+                                  </span>{" "}
+                                  · <span className="text-foreground">{p.projectName}</span>
+                                </span>
+                                <span className="flex shrink-0 items-center gap-1">
+                                  <span
+                                    className={`rounded-full border px-1.5 py-0.5 text-[10px] leading-none ${LIFECYCLE_META[p.lifecycleStatus]?.badgeClass ?? ""}`}
+                                  >
+                                    {LIFECYCLE_META[p.lifecycleStatus]?.label ?? p.lifecycleStatus}
+                                  </span>
+                                  <ChevronRightIcon className="size-3 text-muted-foreground" />
+                                </span>
+                              </Link>
+                            ))}
+                            {refDetails.ledProjects.length > 10 && (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandSection("ledProjects")}
+                                className="text-[11px] font-medium text-[#00A39D] hover:underline"
+                              >
+                                {isExpanded
+                                  ? "Tampilkan ringkas"
+                                  : `Lihat semua (${refDetails.ledProjects.length})`}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    {/* 4. SDLC Timeline Phases (grouped by project.id) */}
+                    <div>
+                      <div className="font-mono text-[11px] font-medium tabular-nums">
+                        • SDLC Timeline Phases: {serverBlockers.timelines}
+                      </div>
+                      {groupedTimelines.length > 0 && (() => {
+                        const isExpanded = expandedSections.has("timelines");
+                        const items = isExpanded
+                          ? groupedTimelines
+                          : groupedTimelines.slice(0, 10);
+                        return (
+                          <div className="mt-1 ml-3 space-y-1 border-l border-rose-500/25 pl-2.5">
+                            {items.map((g) => (
+                              <Link
+                                key={g.projectId}
+                                href={`/projects/${g.projectId}`}
+                                className="flex items-start justify-between gap-2 rounded-md border border-border/60 bg-background/80 px-2 py-1 text-[11px] transition hover:border-[#00A39D]/50 hover:bg-background"
+                              >
+                                <span className="min-w-0">
+                                  <span className="block truncate">
+                                    <span className="font-mono font-semibold text-foreground">
+                                      {g.projectCode}
+                                    </span>{" "}
+                                    · <span className="text-foreground">{g.projectName}</span>
+                                  </span>
+                                  <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">
+                                    {g.phases.join(", ")}
+                                  </span>
+                                </span>
+                                <ChevronRightIcon className="mt-0.5 size-3 shrink-0 text-muted-foreground" />
+                              </Link>
+                            ))}
+                            {groupedTimelines.length > 10 && (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandSection("timelines")}
+                                className="text-[11px] font-medium text-[#00A39D] hover:underline"
+                              >
+                                {isExpanded
+                                  ? "Tampilkan ringkas"
+                                  : `Lihat semua (${groupedTimelines.length} projects)`}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    {/* 5. Infrastructure Servers */}
+                    <div>
+                      <div className="font-mono text-[11px] font-medium tabular-nums">
+                        • Infrastructure Servers: {serverBlockers.servers}
+                      </div>
+                      {refDetails && refDetails.servers.length > 0 && (() => {
+                        const isExpanded = expandedSections.has("servers");
+                        const items = isExpanded
+                          ? refDetails.servers
+                          : refDetails.servers.slice(0, 10);
+                        return (
+                          <div className="mt-1 ml-3 space-y-1 border-l border-rose-500/25 pl-2.5">
+                            {items.map((s) => (
+                              <Link
+                                key={s.id}
+                                href="/infrastructure?tab=servers"
+                                className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/80 px-2 py-1 text-[11px] transition hover:border-[#00A39D]/50 hover:bg-background"
+                              >
+                                <span className="min-w-0 truncate">
+                                  <span className="font-medium text-foreground">
+                                    {s.displayName}
+                                  </span>{" "}
+                                  ·{" "}
+                                  <span className="font-mono text-muted-foreground">
+                                    {s.ipAddress || s.hostname}
+                                  </span>
+                                </span>
+                                <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" />
+                              </Link>
+                            ))}
+                            {refDetails.servers.length > 10 && (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandSection("servers")}
+                                className="text-[11px] font-medium text-[#00A39D] hover:underline"
+                              >
+                                {isExpanded
+                                  ? "Tampilkan ringkas"
+                                  : `Lihat semua (${refDetails.servers.length})`}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </div>
+
+                  {refDetails?.linkedUser && (
+                    <div className="rounded border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-300">
+                      Info: PIC ini juga terhubung ke akun login{" "}
+                      <span className="font-mono font-semibold">
+                        @{refDetails.linkedUser.username}
+                      </span>{" "}
+                      ({refDetails.linkedUser.role}).
+                    </div>
+                  )}
+
                   <p className="text-[11px] text-muted-foreground">
                     Reassign these items first, or set this PIC to <strong>Inactive</strong> so historical records stay intact.
                   </p>
                 </div>
               ) : (
-                <p className="rounded-lg border bg-muted/30 p-3 text-xs">
-                  <strong>{deleteTarget.fullName}</strong> has <strong>0</strong> linked tasks, projects, timelines, or servers and can be safely removed along with its {deleteTarget.aliasesCount} alias(es).
-                </p>
+                <div className="space-y-2">
+                  {refError && (
+                    <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-700 dark:text-rose-300">
+                      {refError}
+                    </div>
+                  )}
+                  <p className="rounded-lg border bg-muted/30 p-3 text-xs">
+                    <strong>{deleteTarget.fullName}</strong> has <strong>0</strong> linked tasks, projects, timelines, or servers and can be safely removed along with its {deleteTarget.aliasesCount} alias(es).
+                  </p>
+                  {refDetails?.linkedUser && (
+                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+                      Info: PIC ini terhubung ke akun login{" "}
+                      <span className="font-mono font-semibold">
+                        @{refDetails.linkedUser.username}
+                      </span>{" "}
+                      ({refDetails.linkedUser.role}). Tautan <code>picId</code> pada akun akan otomatis menjadi <code>null</code> jika dihapus.
+                    </div>
+                  )}
+                </div>
               )}
 
               <DialogFooter className="gap-2">
@@ -535,7 +896,12 @@ export function PicDirectory({ pics }: { pics: PicDirectoryItemDto[] }) {
                   type="button"
                   variant="destructive"
                   size="sm"
-                  disabled={isPending || (serverBlockers !== null && serverBlockers.total > 0)}
+                  disabled={
+                    isPending ||
+                    refLoading ||
+                    !!refError ||
+                    (serverBlockers !== null && serverBlockers.total > 0)
+                  }
                   onClick={handleConfirmDelete}
                 >
                   Delete Permanently

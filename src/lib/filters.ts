@@ -7,6 +7,7 @@ export interface GlobalFilters {
   env?: Environment;
   status?: LifecycleStatus;
   unit?: string;
+  goLiveYear?: string; // "YYYY" or "none" (Actual Go Live / Project.goLiveDate only)
 }
 
 const VALID_ENVS = new Set<string>(Object.values(Environment));
@@ -22,6 +23,12 @@ export function parseGlobalFilters(
 
   const envRaw = first(raw.env);
   const statusRaw = first(raw.status);
+  const goLiveYearRaw = first(raw.goLiveYear);
+  const goLiveYear =
+    goLiveYearRaw &&
+    (goLiveYearRaw.toLowerCase() === "none" || /^\d{4}$/.test(goLiveYearRaw))
+      ? goLiveYearRaw.toLowerCase()
+      : undefined;
 
   return {
     q: first(raw.q),
@@ -33,6 +40,7 @@ export function parseGlobalFilters(
         ? (statusRaw as LifecycleStatus)
         : undefined,
     unit: first(raw.unit),
+    goLiveYear,
   };
 }
 
@@ -44,6 +52,7 @@ export function buildFilterQueryString(filters: GlobalFilters): string {
   if (filters.env) sp.set("env", filters.env);
   if (filters.status) sp.set("status", filters.status);
   if (filters.unit) sp.set("unit", filters.unit);
+  if (filters.goLiveYear) sp.set("goLiveYear", filters.goLiveYear);
   const s = sp.toString();
   return s ? `?${s}` : "";
 }

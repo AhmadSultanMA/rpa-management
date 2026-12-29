@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   BotStatus,
   Environment,
@@ -13,7 +14,6 @@ import {
 } from "@prisma/client";
 import {
   AlertTriangleIcon,
-  BotIcon,
   ChevronRightIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
@@ -21,11 +21,8 @@ import {
   CpuIcon,
   DatabaseIcon,
   HardDriveIcon,
-  KeyRoundIcon,
-  NetworkIcon,
   PencilIcon,
   PlusIcon,
-  ServerIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
@@ -68,7 +65,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import type { SessionUser } from "@/lib/auth";
 import { formatMinuteWib } from "@/lib/format";
@@ -277,8 +273,22 @@ export function InfraWorkspace({
 }) {
   const canEditBots = canMutateRobots(currentUser);
   const canEditInfra = canManageInfraMaster(currentUser);
-  const [activeTab, setActiveTab] = useState<string>("servers");
+  const searchParams = useSearchParams();
+  const rawTab = searchParams.get("tab");
+  const activeTab: "servers" | "timeline" | "licenses" | "sftp" =
+    rawTab === "timeline" || rawTab === "bot-map"
+      ? "timeline"
+      : rawTab === "licenses"
+        ? "licenses"
+        : rawTab === "sftp"
+          ? "sftp"
+          : "servers";
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
+
+  // Reset main scroll container when switching sidebar sub-menu tab
+  useEffect(() => {
+    document.querySelector("main")?.scrollTo({ top: 0 });
+  }, [activeTab]);
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [expandedBotServers, setExpandedBotServers] = useState<Set<string>>(
     () => new Set(),
@@ -734,151 +744,153 @@ export function InfraWorkspace({
 
   return (
     <div className="space-y-4">
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full gap-0">
-        <div className="sticky -top-4 z-10 -mx-4 space-y-3 border-b bg-background px-4 pt-4 pb-3 md:-top-6 md:-mx-6 md:px-6 md:pt-6">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">
-              Infrastructure, Licenses &amp; Endpoints (IP RPA &amp; SFTP)
-            </h1>
-            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-              <span className="font-mono font-medium tabular-nums">
-                {servers.length}
-              </span>{" "}
-              server/VM nodes •{" "}
-              <span className="font-mono font-medium tabular-nums">
-                {licenses.length}
-              </span>{" "}
-              licenses •{" "}
-              <span className="font-mono font-medium tabular-nums">
-                {sftpEndpoints.length}
-              </span>{" "}
-              SFTP endpoints (credential-free)
-            </p>
-          </div>
+      <div className="sticky -top-4 z-10 -mx-4 -mt-4 space-y-2.5 border-b bg-background px-4 py-3 md:-top-6 md:-mx-6 md:-mt-6 md:px-6">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">
+            Infrastructure, Licenses &amp; Endpoints (IP RPA &amp; SFTP)
+          </h1>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            <span className="font-mono font-medium tabular-nums">
+              {servers.length}
+            </span>{" "}
+            server/VM nodes •{" "}
+            <span className="font-mono font-medium tabular-nums">
+              {licenses.length}
+            </span>{" "}
+            licenses •{" "}
+            <span className="font-mono font-medium tabular-nums">
+              {sftpEndpoints.length}
+            </span>{" "}
+            SFTP endpoints (credential-free)
+          </p>
+        </div>
 
-          <TabsList>
-            <TabsTrigger value="servers">
-              <ServerIcon className="size-3.5" /> Server Nodes ({servers.length})
-            </TabsTrigger>
-            <TabsTrigger value="bot-map">
-              <BotIcon className="size-3.5" /> Timeline
-            </TabsTrigger>
-            <TabsTrigger value="licenses">
-              <KeyRoundIcon className="size-3.5" /> Licenses ({licenses.length})
-            </TabsTrigger>
-            <TabsTrigger value="sftp">
-              <NetworkIcon className="size-3.5" /> SFTP Reference (
-              {sftpEndpoints.length})
-            </TabsTrigger>
-          </TabsList>
-
-          {/* Active Tab Sticky Toolbar (filters + Add/Register controls) */}
-          {activeTab === "servers" && (() => {
+        {/* Active Sub-Menu Sticky Toolbar (filters + Add/Register controls) */}
+        {activeTab === "servers" &&
+          (() => {
             const countByRole = (role: ServerRole) =>
               servers.filter((s) => s.role === role).length;
             return (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                {(
-                  [
-                    ["ALL", `All (${servers.length})`],
-                    ["ROBOT_UNATTENDED", `Unattended Bots (${countByRole("ROBOT_UNATTENDED")})`],
-                    ["ROBOT_ATTENDED", `Attended Bots (${countByRole("ROBOT_ATTENDED")})`],
-                    ["ORCHESTRATOR", `Orchestrator (${countByRole("ORCHESTRATOR")})`],
-                    ["DATABASE", `Database (${countByRole("DATABASE")})`],
-                    ["STUDIO", `Studio Dev PCs (${countByRole("STUDIO")})`],
-                  ] as const
-                ).map(([val, label]) => (
-                  <Button
-                    key={val}
-                    size="xs"
-                    variant={roleFilter === val ? "default" : "outline"}
-                    onClick={() => setRoleFilter(val)}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {(
+                    [
+                      ["ALL", `All (${servers.length})`],
+                      [
+                        "ROBOT_UNATTENDED",
+                        `Unattended Bots (${countByRole("ROBOT_UNATTENDED")})`,
+                      ],
+                      [
+                        "ROBOT_ATTENDED",
+                        `Attended Bots (${countByRole("ROBOT_ATTENDED")})`,
+                      ],
+                      [
+                        "ORCHESTRATOR",
+                        `Orchestrator (${countByRole("ORCHESTRATOR")})`,
+                      ],
+                      ["DATABASE", `Database (${countByRole("DATABASE")})`],
+                      [
+                        "STUDIO",
+                        `Studio Dev PCs (${countByRole("STUDIO")})`,
+                      ],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <Button
+                      key={val}
+                      size="xs"
+                      variant={roleFilter === val ? "default" : "outline"}
+                      onClick={() => setRoleFilter(val)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
 
-              {canEditInfra && (
-                <Button size="sm" onClick={openCreateServer}>
-                  <PlusIcon className="size-4" />
-                  Add Server Node
-                </Button>
-              )}
-            </div>
-            );
-          })()}
-
-          {activeTab === "bot-map" && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
-                Struktur terpadu <strong>1 Server — 1 Bot Runner — Banyak Jobs</strong> menggunakan mesin FIFO 24 jam (1.440 menit/hari), lengkap dengan register/edit bot &amp; pemetaan slot kosong.
-              </p>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={allBotServersExpanded || botTimelineServers.length === 0}
-                  onClick={() =>
-                    setExpandedBotServers(
-                      new Set(botTimelineServers.map((s) => s.id)),
-                    )
-                  }
-                >
-                  <ChevronsUpDownIcon className="size-3.5" />
-                  Expand All
-                </Button>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={allBotServersCollapsed}
-                  onClick={() => setExpandedBotServers(new Set())}
-                >
-                  <ChevronsDownUpIcon className="size-3.5" />
-                  Collapse All
-                </Button>
-                {canEditBots && (
-                  <Button size="sm" onClick={() => openCreateBot()}>
+                {canEditInfra && (
+                  <Button size="sm" onClick={openCreateServer}>
                     <PlusIcon className="size-4" />
-                    Register Bot Job
+                    Add Server Node
                   </Button>
                 )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
-          {activeTab === "licenses" && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
-                Inline expiry edits &amp; full license management automatically trigger Capacity Guard compliance evaluation.
-              </p>
-              {canEditInfra && (
-                <Button size="sm" onClick={openCreateLicense}>
+        {activeTab === "timeline" && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              Struktur terpadu{" "}
+              <strong>1 Server — 1 Bot Runner — Banyak Jobs</strong>{" "}
+              menggunakan mesin FIFO 24 jam (1.440 menit/hari), lengkap dengan
+              register/edit bot &amp; pemetaan slot kosong.
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={allBotServersExpanded || botTimelineServers.length === 0}
+                onClick={() =>
+                  setExpandedBotServers(
+                    new Set(botTimelineServers.map((s) => s.id)),
+                  )
+                }
+              >
+                <ChevronsUpDownIcon className="size-3.5" />
+                Expand All
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={allBotServersCollapsed}
+                onClick={() => setExpandedBotServers(new Set())}
+              >
+                <ChevronsDownUpIcon className="size-3.5" />
+                Collapse All
+              </Button>
+              {canEditBots && (
+                <Button size="sm" onClick={() => openCreateBot()}>
                   <PlusIcon className="size-4" />
-                  Add License
+                  Register Bot Job
                 </Button>
               )}
             </div>
-          )}
+          </div>
+        )}
 
-          {activeTab === "sftp" && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
-                Operational SFTP/FTP endpoint registry. Usernames &amp; passwords are strictly excluded by governance policy.
-              </p>
-              {canEditInfra && (
-                <Button size="sm" onClick={openCreateSftp}>
-                  <PlusIcon className="size-4" />
-                  Add SFTP Endpoint
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
+        {activeTab === "licenses" && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              Inline expiry edits &amp; full license management automatically
+              trigger Capacity Guard compliance evaluation.
+            </p>
+            {canEditInfra && (
+              <Button size="sm" onClick={openCreateLicense}>
+                <PlusIcon className="size-4" />
+                Add License
+              </Button>
+            )}
+          </div>
+        )}
 
-        {/* 1. SERVER NODES TAB */}
-        <TabsContent value="servers" className="space-y-3 pt-4">
+        {activeTab === "sftp" && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              Operational SFTP/FTP endpoint registry. Usernames &amp; passwords
+              are strictly excluded by governance policy.
+            </p>
+            {canEditInfra && (
+              <Button size="sm" onClick={openCreateSftp}>
+                <PlusIcon className="size-4" />
+                Add SFTP Endpoint
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 1. SERVER NODES VIEW */}
+      {activeTab === "servers" && (
+        <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {visibleServers.map((srv) => (
               <Card
@@ -989,10 +1001,12 @@ export function InfraWorkspace({
               </Card>
             ))}
           </div>
-        </TabsContent>
+        </div>
+      )}
 
-        {/* 1B. 1 SERVER -> 1 BOT -> MANY JOBS + 24H FREE / IDLE SLOT MAP */}
-        <TabsContent value="bot-map" className="space-y-3 pt-4">
+      {/* 1B. 1 SERVER -> 1 BOT -> MANY JOBS + 24H FREE / IDLE SLOT MAP */}
+      {activeTab === "timeline" && (
+        <div className="space-y-3">
           <div className="space-y-2.5">
             {botTimelineServers.map((srv) => {
               const tl = srv.botTimeline;
@@ -1200,10 +1214,12 @@ export function InfraWorkspace({
               );
             })}
           </div>
-        </TabsContent>
+        </div>
+      )}
 
-        {/* 2. LICENSES TAB */}
-        <TabsContent value="licenses" className="space-y-3 pt-4">
+      {/* 2. LICENSES VIEW */}
+      {activeTab === "licenses" && (
+        <div className="space-y-3">
           <div className="overflow-hidden rounded-xl border bg-card">
             <Table>
               <TableHeader>
@@ -1314,10 +1330,12 @@ export function InfraWorkspace({
               </TableBody>
             </Table>
           </div>
-        </TabsContent>
+        </div>
+      )}
 
-        {/* 3. SFTP REFERENCE TAB (Host, Port, Type, Description ONLY — No Credentials!) */}
-        <TabsContent value="sftp" className="space-y-3 pt-4">
+      {/* 3. SFTP REFERENCE VIEW (Host, Port, Type, Description ONLY — No Credentials!) */}
+      {activeTab === "sftp" && (
+        <div className="space-y-3">
           <div className="overflow-hidden rounded-xl border bg-card">
             <Table>
               <TableHeader>
@@ -1388,8 +1406,8 @@ export function InfraWorkspace({
               </TableBody>
             </Table>
           </div>
-        </TabsContent>
-      </Tabs>
+        </div>
+      )}
 
       {/* Server Contextual Drawer (rpa-web-ui-ux §3.2) */}
       <Sheet

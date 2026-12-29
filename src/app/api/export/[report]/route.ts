@@ -93,7 +93,12 @@ export async function GET(
       rawParams[k] = v;
     }
     const filters = parseGlobalFilters(rawParams);
-    const rows = await buildUsecaseReviewRows(prisma, { filters, ids });
+    const excludeRetired = url.searchParams.get("showRetired") === "0";
+    const rows = await buildUsecaseReviewRows(prisma, {
+      filters,
+      ids,
+      excludeRetired,
+    });
     const buffer = generateUsecaseReviewWorkbook(rows);
     return new Response(new Uint8Array(buffer), {
       status: 200,

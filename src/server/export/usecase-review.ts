@@ -50,14 +50,25 @@ export function chunkUsecasePages<T>(items: T[], pageSize = 4): T[][] {
 
 export async function buildUsecaseReviewRows(
   prisma: PrismaClient,
-  options: { filters?: GlobalFilters; ids?: string[] } = {},
+  options: {
+    filters?: GlobalFilters;
+    ids?: string[];
+    excludeRetired?: boolean;
+  } = {},
 ): Promise<UsecaseReviewRow[]> {
   const ids = (options.ids ?? []).filter((id) => id.trim().length > 0);
   const filters = options.filters ?? {};
   const where =
     ids.length > 0
       ? { id: { in: ids } }
-      : buildProjectWhere(filters);
+      : options.excludeRetired
+        ? {
+            AND: [
+              buildProjectWhere(filters),
+              { lifecycleStatus: { not: LifecycleStatus.RETIRED } },
+            ],
+          }
+        : buildProjectWhere(filters);
 
   const [projects, allRobots] = await Promise.all([
     prisma.project.findMany({

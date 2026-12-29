@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { LifecycleStatus, Priority } from "@prisma/client";
 import {
   AlertTriangleIcon,
   ArrowRightIcon,
+  CalendarIcon,
   DownloadIcon,
   EyeIcon,
   FolderPlusIcon,
@@ -113,6 +114,7 @@ export interface ProjectRowDto {
   startDate: string | null;
   endDate: string | null;
   targetGoLiveDate: string | null;
+  goLiveDate: string | null;
   overallProgress: number;
   recommendedStatus: LifecycleStatus | null;
   isUnregistered: boolean;
@@ -136,12 +138,22 @@ export function ProjectsWorkspace({
   pics: PicOptionDto[];
   currentUser?: SessionUser | null;
 }) {
+  const pathname = usePathname();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [showRetired, setShowRetired] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [isPending, startTransition] = useTransition();
   const canCreateProject = canCreateOrDeleteProject(currentUser);
+
+  const rawGoLiveYear = searchParams.get("goLiveYear")?.trim() ?? "";
+  const goLiveYear =
+    rawGoLiveYear.toLowerCase() === "none"
+      ? "none"
+      : /^\d{4}$/.test(rawGoLiveYear)
+        ? rawGoLiveYear
+        : "";
 
   const sortedPics = useMemo(() => {
     const coreSet = new Set<string>(CORE_ASP_PICS);
@@ -192,13 +204,59 @@ export function ProjectsWorkspace({
     Array<{ folderName: string; folderUrl: string }>
   >([]);
 
-  const visibleProjects = useMemo(
+  // Base list after Show Retired (used to compute dynamic Actual Go Live year options & counts)
+  const baseProjects = useMemo(
     () =>
       showRetired
         ? projects
         : projects.filter((p) => p.lifecycleStatus !== "RETIRED"),
     [projects, showRetired],
   );
+
+  // Extract unique UTC YYYY years strictly from Project.goLiveDate (no fallback to targetGoLiveDate)
+  const { goLiveYearOptions, notGoLiveCount } = useMemo(() => {
+    const counts = new Map<string, number>();
+    let nullCount = 0;
+    for (const p of baseProjects) {
+      if (!p.goLiveDate) {
+        nullCount++;
+        continue;
+      }
+      const year = p.goLiveDate.slice(0, 4);
+      if (/^\d{4}$/.test(year)) {
+        counts.set(year, (counts.get(year) ?? 0) + 1);
+      } else {
+        nullCount++;
+      }
+    }
+    const sorted = Array.from(counts.entries())
+      .sort((a, b) => Number(b[0]) - Number(a[0]))
+      .map(([year, count]) => ({ year, count }));
+    return { goLiveYearOptions: sorted, notGoLiveCount: nullCount };
+  }, [baseProjects]);
+
+  const visibleProjects = useMemo(() => {
+    if (!goLiveYear) return baseProjects;
+    if (goLiveYear === "none") {
+      return baseProjects.filter((p) => !p.goLiveDate);
+    }
+    return baseProjects.filter(
+      (p) => p.goLiveDate !== null && p.goLiveDate.startsWith(`${goLiveYear}-`),
+    );
+  }, [baseProjects, goLiveYear]);
+
+  const handleGoLiveYearChange = (value: string) => {
+    const next = new URLSearchParams(searchParams.toString());
+    if (!value) {
+      next.delete("goLiveYear");
+    } else {
+      next.set("goLiveYear", value);
+    }
+    // Clear checklist selection so unified preview/export only acts on rows in new filter
+    setSelectedIds(new Set());
+    const qs = next.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
 
   const visibleSelectedIds = useMemo(
     () =>
@@ -213,6 +271,16 @@ export function ProjectsWorkspace({
 
   const buildReviewQuery = (overrideIds?: string[]) => {
     const next = new URLSearchParams(searchParams.toString());
+    if (goLiveYear) {
+      next.set("goLiveYear", goLiveYear);
+    } else {
+      next.delete("goLiveYear");
+    }
+    if (!showRetired) {
+      next.set("showRetired", "0");
+    } else {
+      next.delete("showRetired");
+    }
     const idsToUse = overrideIds ?? visibleSelectedIds;
     if (idsToUse.length > 0) {
       next.set("ids", idsToUse.join(","));
@@ -352,7 +420,7 @@ export function ProjectsWorkspace({
 
   return (
     <div className="space-y-4">
-      <div className="sticky -top-4 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-b bg-background px-4 pt-4 pb-3 md:-top-6 md:-mx-6 md:px-6 md:pt-6">
+      <div className="sticky -top-4 z-10 -mx-4 -mt-4 space-y-2.5 border-b bg-background px-4 py-3 md:-top-6 md:-mx-6 md:-mt-6 md:px-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Manage Usecase</h1>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
@@ -373,7 +441,8 @@ export function ProjectsWorkspace({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
           <Link
             href={reviewHref}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#00A39D]/40 bg-[#00A39D]/10 px-3 text-xs font-medium text-[#006D68] hover:bg-[#00A39D]/20 dark:text-[#5eead4]"
@@ -402,7 +471,35 @@ export function ProjectsWorkspace({
             Show Retired
           </label>
 
+          <div className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-2.5 text-xs">
+            <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="hidden text-muted-foreground sm:inline">
+              Go Live:
+            </span>
+            <select
+              aria-label="Filter by Actual Go Live year"
+              value={goLiveYear}
+              onChange={(e) => handleGoLiveYearChange(e.target.value)}
+              className="bg-transparent text-xs font-medium text-foreground outline-none"
+            >
+              <option value="">All Years ({baseProjects.length})</option>
+              {goLiveYearOptions.map((opt) => (
+                <option key={opt.year} value={opt.year}>
+                  {opt.year} ({opt.count})
+                </option>
+              ))}
+              {goLiveYear &&
+                goLiveYear !== "none" &&
+                !goLiveYearOptions.some((o) => o.year === goLiveYear) && (
+                  <option value={goLiveYear}>{goLiveYear} (0)</option>
+                )}
+              <option value="none">Belum Go Live ({notGoLiveCount})</option>
+            </select>
+          </div>
+          </div>
+
           {canCreateProject && (
+          <div className="ml-auto shrink-0">
           <Dialog open={createOpen} onOpenChange={setCreateOpen}>
             <DialogTrigger render={<Button size="sm" />}>
               <PlusIcon className="size-4" />
@@ -912,6 +1009,7 @@ export function ProjectsWorkspace({
               </form>
             </DialogContent>
           </Dialog>
+          </div>
           )}
         </div>
       </div>
@@ -930,9 +1028,9 @@ export function ProjectsWorkspace({
                   className="size-3.5 accent-[#00A39D]"
                 />
               </TableHead>
-              <TableHead className="text-xs">Main Project / Process</TableHead>
-              <TableHead className="w-64 text-xs">Status</TableHead>
-              <TableHead className="w-44 text-right text-xs">Actions</TableHead>
+              <TableHead>Main Project / Process</TableHead>
+              <TableHead className="w-64">Status</TableHead>
+              <TableHead className="w-44 text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -942,7 +1040,19 @@ export function ProjectsWorkspace({
                   colSpan={4}
                   className="py-10 text-center text-xs text-muted-foreground"
                 >
-                  No usecases match active filters.
+                  <div className="flex flex-col items-center justify-center gap-2">
+                    <span>No usecases match active filters.</span>
+                    {goLiveYear && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={() => handleGoLiveYearChange("")}
+                      >
+                        Reset Filter Tahun Go Live
+                      </Button>
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             ) : (

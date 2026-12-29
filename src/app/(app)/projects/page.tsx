@@ -17,7 +17,8 @@ async function ProjectsContent({
   await connection();
   const filters = parseGlobalFilters(await searchParams);
   const [{ projects, pics }, currentUser] = await Promise.all([
-    getProjectsData(filters),
+    // Omit goLiveYear here so the toolbar dropdown lists all dynamic years under active Cross-Filter
+    getProjectsData({ ...filters, goLiveYear: undefined }),
     getCurrentUser(),
   ]);
 
@@ -44,6 +45,7 @@ async function ProjectsContent({
     startDate: toIsoDate(p.startDate),
     endDate: toIsoDate(p.endDate),
     targetGoLiveDate: toIsoDate(p.targetGoLiveDate),
+    goLiveDate: toIsoDate(p.goLiveDate),
     overallProgress: p.overallProgress,
     recommendedStatus: p.recommendedStatus,
     isUnregistered: p.isUnregistered,

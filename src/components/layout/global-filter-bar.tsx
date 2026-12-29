@@ -41,8 +41,12 @@ export function GlobalFilterBar({
       );
   }, [pics]);
 
-  // Hide cross-filter bar on /sync and /settings where global entity filters don't apply
-  if (pathname.startsWith("/sync") || pathname.startsWith("/settings")) {
+  // Hide cross-filter bar on Executive Dashboard (/), /sync, and /settings
+  if (
+    pathname === "/" ||
+    pathname.startsWith("/sync") ||
+    pathname.startsWith("/settings")
+  ) {
     return null;
   }
 

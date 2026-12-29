@@ -4,9 +4,7 @@ import { connection } from "next/server";
 import {
   AlertTriangleIcon,
   ArrowRightIcon,
-  AwardIcon,
   BotIcon,
-  Building2Icon,
   CalendarClockIcon,
   CheckCircle2Icon,
   DownloadIcon,
@@ -14,11 +12,11 @@ import {
   ShieldAlertIcon,
 } from "lucide-react";
 import { LifecycleChart } from "@/components/dashboard/lifecycle-chart";
+import { PlanRpaSummary } from "@/components/dashboard/plan-rpa-summary";
 import { WorkloadChart } from "@/components/dashboard/workload-chart";
 import {
   LicenseHealthBadge,
   LifecycleBadge,
-  PriorityBadge,
 } from "@/components/status-badge";
 import {
   Card,
@@ -43,8 +41,8 @@ async function DashboardContent({
   const { kpis } = data;
 
   return (
-    <div className="space-y-6">
-      <div className="sticky -top-4 z-10 -mx-4 flex flex-wrap items-end justify-between gap-2 border-b bg-background px-4 pt-4 pb-3 md:-top-6 md:-mx-6 md:px-6 md:pt-6">
+    <div className="space-y-4">
+      <div className="sticky -top-4 z-10 -mx-4 -mt-4 flex flex-wrap items-end justify-between gap-2 border-b bg-background px-4 py-3 md:-top-6 md:-mx-6 md:-mt-6 md:px-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Executive Dashboard</h1>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
@@ -184,141 +182,11 @@ async function DashboardContent({
         </Card>
       </div>
 
-      {/* Executive Summary: Portfolio Composition, Owner/Unit Breakdown & Top Use Cases */}
-      <Card className="border-[#00A39D]/30 bg-linear-to-br from-[#00A39D]/[0.04] via-card to-[#F7941D]/[0.04]">
-        <CardHeader className="border-b border-[#00A39D]/20 pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-[11px] font-semibold tracking-wider text-[#00A39D] uppercase">
-                Bank Syariah Indonesia • Strategic Portfolio
-              </div>
-              <CardTitle className="mt-0.5 text-base font-bold">
-                Executive Summary &amp; Unit Breakdown
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Komposisi portofolio, distribusi per Project Owner / Unit (CTG, DBO, FCG, dll.), serta Top Use Case prioritas
-              </CardDescription>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
-              <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-semibold text-emerald-700 dark:text-emerald-300">
-                Live: {data.planRpaSummary.liveCount}
-              </span>
-              <span className="rounded-md border border-[#00A39D]/35 bg-[#00A39D]/10 px-2.5 py-1 font-semibold text-[#006D68] dark:text-[#5eead4]">
-                In-Flight: {data.planRpaSummary.inFlightCount}
-              </span>
-              <span className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-semibold text-amber-700 dark:text-amber-300">
-                On Hold: {data.planRpaSummary.onHoldCount}
-              </span>
-              <span className="rounded-md border bg-muted px-2.5 py-1 text-muted-foreground">
-                Retired: {data.planRpaSummary.retiredCount}
-              </span>
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="grid gap-4 pt-4 lg:grid-cols-3">
-          {/* Breakdown per Project Owner / Business Unit */}
-          <div className="space-y-2.5 lg:col-span-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="flex items-center gap-1.5 font-semibold">
-                <Building2Icon className="size-3.5 text-[#00A39D]" />
-                Breakdown per Project Owner / Unit ({data.planRpaSummary.unitBreakdown.length} Units)
-              </span>
-              <Link
-                href="/projects"
-                className="inline-flex items-center gap-1 font-medium text-[#00A39D] hover:underline"
-              >
-                Manage Usecase <ArrowRightIcon className="size-3" />
-              </Link>
-            </div>
-            <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-              {data.planRpaSummary.unitBreakdown.slice(0, 9).map((u) => (
-                <div
-                  key={u.unit}
-                  className="flex flex-col justify-between rounded-lg border bg-card/90 p-2.5 text-xs"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <Link
-                        href={`/projects?unit=${encodeURIComponent(u.unit)}`}
-                        className="font-mono text-sm font-bold text-[#006D68] hover:underline dark:text-[#5eead4]"
-                      >
-                        {u.unit}
-                      </Link>
-                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums">
-                        {u.totalCount}
-                      </span>
-                    </div>
-                    <div className="mt-1 font-mono text-[10px] tabular-nums text-muted-foreground">
-                      <span className="text-emerald-600 dark:text-emerald-400">
-                        {u.liveCount} Live
-                      </span>{" "}
-                      • {u.inFlightCount} In-Flight
-                    </div>
-                    <ul className="mt-2 space-y-1 border-t pt-1.5">
-                      {u.sampleUseCases.map((uc) => (
-                        <li key={uc.id} className="truncate text-[11px]">
-                          <Link
-                            href={`/projects/${uc.id}`}
-                            className="text-foreground/90 hover:text-[#00A39D] hover:underline"
-                            title={`${uc.projectCode} — ${uc.projectName}`}
-                          >
-                            <span className="font-mono text-[10px] text-muted-foreground">
-                              {uc.projectCode}
-                            </span>{" "}
-                            {uc.projectName}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Top Use Cases Unggulan */}
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold">
-              <AwardIcon className="size-3.5 text-[#F7941D]" />
-              Top Use Cases ({data.planRpaSummary.topUseCases.length})
-            </div>
-            <div className="space-y-2">
-              {data.planRpaSummary.topUseCases.map((uc) => (
-                <Link
-                  key={uc.id}
-                  href={`/projects/${uc.id}`}
-                  className="block rounded-lg border bg-card/90 p-2.5 text-xs transition hover:border-[#00A39D]/50"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 font-semibold leading-snug">
-                      <span className="font-mono text-[10px] text-muted-foreground">
-                        {uc.projectCode}
-                      </span>{" "}
-                      {uc.projectName}
-                    </div>
-                    <PriorityBadge priority={uc.priority} />
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
-                    <span className="rounded bg-muted px-1.5 py-0.5 font-mono font-medium text-foreground">
-                      {uc.businessUnit}
-                    </span>
-                    <LifecycleBadge status={uc.lifecycleStatus} />
-                    <span className="font-mono tabular-nums">
-                      {uc.robotCount} bot
-                    </span>
-                  </div>
-                  {uc.impactHighlight && (
-                    <p className="mt-1.5 line-clamp-2 text-[11px] text-teal-700 dark:text-teal-300">
-                      {uc.impactHighlight}
-                    </p>
-                  )}
-                </Link>
-              ))}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      {/* Executive Summary: 3-Column Plan RPA View (Target Go Live Year) */}
+      <PlanRpaSummary
+        projects={data.planProjects}
+        currentYearUtc={data.currentYearUtc}
+      />
 
       {/* Alerts Grid: Live Bot Collisions, Overdue Tasks, Expiring/Expired Licenses */}
       <div className="grid gap-4 lg:grid-cols-2">

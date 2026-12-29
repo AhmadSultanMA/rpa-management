@@ -334,7 +334,12 @@ async function ReportBody({
       .map((s) => s.trim())
       .filter(Boolean);
     const filters = parseGlobalFilters(sp);
-    const rows = await buildUsecaseReviewRows(prisma, { filters, ids });
+    const excludeRetired = sp.showRetired === "0";
+    const rows = await buildUsecaseReviewRows(prisma, {
+      filters,
+      ids,
+      excludeRetired,
+    });
     const pages = chunkUsecasePages(rows, 4);
     const totalPages = pages.length;
     const generatedDate = toIsoDate(todayUtc()) ?? "";
@@ -347,6 +352,8 @@ async function ReportBody({
     if (filters.status) qs.set("status", filters.status);
     if (filters.env) qs.set("env", filters.env);
     if (filters.unit) qs.set("unit", filters.unit);
+    if (filters.goLiveYear) qs.set("goLiveYear", filters.goLiveYear);
+    if (excludeRetired) qs.set("showRetired", "0");
     const queryString = qs.toString();
 
     return (

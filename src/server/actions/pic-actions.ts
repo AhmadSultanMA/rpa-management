@@ -3,8 +3,14 @@
 import {
   AuditAction,
   ChangeSource,
+  LifecycleStatus,
+  PhaseStatus,
+  PhaseType,
   PicRole,
   PicTeam,
+  ServerRole,
+  TaskStatus,
+  UserRole,
 } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -24,6 +30,184 @@ export interface PicDeleteBlockers {
   timelines: number;
   servers: number;
   total: number;
+}
+
+export interface PicDeleteReferencesDto {
+  blockers: PicDeleteBlockers;
+  ledProjects: Array<{
+    id: string;
+    projectCode: string;
+    projectName: string;
+    lifecycleStatus: LifecycleStatus;
+  }>;
+  timelines: Array<{
+    id: string;
+    phase: PhaseType;
+    phaseStatus: PhaseStatus;
+    project: {
+      id: string;
+      projectCode: string;
+      projectName: string;
+      lifecycleStatus: LifecycleStatus;
+    };
+  }>;
+  tasks: Array<{
+    id: string;
+    taskTitle: string;
+    status: TaskStatus;
+    project: {
+      id: string;
+      projectCode: string;
+      projectName: string;
+    };
+  }>;
+  baselineTasks: Array<{
+    id: string;
+    taskTitle: string;
+    status: TaskStatus;
+    project: {
+      id: string;
+      projectCode: string;
+      projectName: string;
+    };
+  }>;
+  servers: Array<{
+    id: string;
+    displayName: string;
+    hostname: string;
+    ipAddress: string;
+    role: ServerRole;
+  }>;
+  linkedUser: {
+    id: string;
+    username: string;
+    fullName: string;
+    role: UserRole;
+    isActive: boolean;
+  } | null;
+}
+
+export async function getPicDeleteReferencesAction(
+  picId: string,
+): Promise<ActionResult<PicDeleteReferencesDto>> {
+  const guard = await authorizeAdmin();
+  if (!guard.ok) return { ok: false, error: guard.error };
+  const parsed = deletePicSchema.safeParse({ id: picId });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid PIC ID" };
+  }
+
+  const target = await prisma.pic.findUnique({
+    where: { id: parsed.data.id },
+    select: {
+      id: true,
+      ledProjects: {
+        select: {
+          id: true,
+          projectCode: true,
+          projectName: true,
+          lifecycleStatus: true,
+        },
+        orderBy: { projectCode: "asc" },
+      },
+      timelines: {
+        select: {
+          id: true,
+          phase: true,
+          phaseStatus: true,
+          project: {
+            select: {
+              id: true,
+              projectCode: true,
+              projectName: true,
+              lifecycleStatus: true,
+            },
+          },
+        },
+        orderBy: [{ project: { projectCode: "asc" } }, { phase: "asc" }],
+      },
+      tasks: {
+        select: {
+          id: true,
+          taskTitle: true,
+          status: true,
+          project: {
+            select: {
+              id: true,
+              projectCode: true,
+              projectName: true,
+            },
+          },
+        },
+        orderBy: [{ project: { projectCode: "asc" } }, { taskTitle: "asc" }],
+      },
+      baselineTasks: {
+        select: {
+          id: true,
+          taskTitle: true,
+          status: true,
+          project: {
+            select: {
+              id: true,
+              projectCode: true,
+              projectName: true,
+            },
+          },
+        },
+        orderBy: [{ project: { projectCode: "asc" } }, { taskTitle: "asc" }],
+      },
+      servers: {
+        select: {
+          id: true,
+          displayName: true,
+          hostname: true,
+          ipAddress: true,
+          role: true,
+        },
+        orderBy: { displayName: "asc" },
+      },
+      user: {
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          role: true,
+          isActive: true,
+        },
+      },
+    },
+  });
+
+  if (!target) {
+    return { ok: false, error: "PIC not found" };
+  }
+
+  const blockers: PicDeleteBlockers = {
+    tasks: target.tasks.length,
+    baselineTasks: target.baselineTasks.length,
+    ledProjects: target.ledProjects.length,
+    timelines: target.timelines.length,
+    servers: target.servers.length,
+    total:
+      target.tasks.length +
+      target.baselineTasks.length +
+      target.ledProjects.length +
+      target.timelines.length +
+      target.servers.length,
+  };
+
+  return {
+    ok: true,
+    data: {
+      blockers,
+      ledProjects: target.ledProjects,
+      timelines: target.timelines,
+      tasks: target.tasks,
+      baselineTasks: target.baselineTasks,
+      servers: target.servers,
+      linkedUser: target.user,
+    },
+  };
 }
 
 const createPicSchema = z.object({

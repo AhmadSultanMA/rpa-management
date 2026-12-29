@@ -76,6 +76,7 @@ export async function getAppShellData() {
 
 export function buildProjectWhere(filters: GlobalFilters): Prisma.ProjectWhereInput {
   const where: Prisma.ProjectWhereInput = {};
+  const andClauses: Prisma.ProjectWhereInput[] = [];
   if (filters.project) where.id = filters.project;
   if (filters.status) where.lifecycleStatus = filters.status;
   if (filters.unit) where.businessUnit = filters.unit;
@@ -89,16 +90,28 @@ export function buildProjectWhere(filters: GlobalFilters): Prisma.ProjectWhereIn
     where.robots = { some: { server: { environment: filters.env } } };
   }
   if (filters.q) {
-    where.AND = [
-      {
-        OR: [
-          { projectName: { contains: filters.q } },
-          { projectCode: { contains: filters.q } },
-          { projectRefCode: { contains: filters.q } },
-          { businessUnit: { contains: filters.q } },
-        ],
+    andClauses.push({
+      OR: [
+        { projectName: { contains: filters.q } },
+        { projectCode: { contains: filters.q } },
+        { projectRefCode: { contains: filters.q } },
+        { businessUnit: { contains: filters.q } },
+      ],
+    });
+  }
+  if (filters.goLiveYear === "none") {
+    andClauses.push({ goLiveDate: null });
+  } else if (filters.goLiveYear && /^\d{4}$/.test(filters.goLiveYear)) {
+    const year = Number(filters.goLiveYear);
+    andClauses.push({
+      goLiveDate: {
+        gte: new Date(Date.UTC(year, 0, 1)),
+        lt: new Date(Date.UTC(year + 1, 0, 1)),
       },
-    ];
+    });
+  }
+  if (andClauses.length > 0) {
+    where.AND = andClauses;
   }
   return where;
 }
@@ -514,6 +527,16 @@ export async function getDashboardData(filters: GlobalFilters) {
       status: l.eval.status,
       daysRemaining: l.eval.daysRemaining,
     })),
+    planProjects: projects.map((p) => ({
+      id: p.id,
+      projectName: p.projectName,
+      businessUnit: p.businessUnit?.trim() || "OTHER",
+      lifecycleStatus: p.lifecycleStatus,
+      priority: p.priority,
+      description: p.description?.trim() || null,
+      targetGoLiveDate: toIsoDate(p.targetGoLiveDate),
+    })),
+    currentYearUtc: today.getUTCFullYear(),
   };
 }
 
