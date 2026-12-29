@@ -1028,16 +1028,19 @@ export function ProjectsWorkspace({
                   className="size-3.5 accent-[#00A39D]"
                 />
               </TableHead>
-              <TableHead>Main Project / Process</TableHead>
-              <TableHead className="w-64">Status</TableHead>
-              <TableHead className="w-44 text-right">Actions</TableHead>
+              <TableHead className="min-w-0">Main Project / Process</TableHead>
+              <TableHead className="w-[180px]">Business Unit</TableHead>
+              <TableHead className="w-56 whitespace-nowrap">Status</TableHead>
+              <TableHead className="w-44 text-right whitespace-nowrap">
+                Actions
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {visibleProjects.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={4}
+                  colSpan={5}
                   className="py-10 text-center text-xs text-muted-foreground"
                 >
                   <div className="flex flex-col items-center justify-center gap-2">
@@ -1058,6 +1061,12 @@ export function ProjectsWorkspace({
             ) : (
               visibleProjects.map((p) => {
                 const isChecked = selectedIds.has(p.id);
+                const unitText = p.businessUnit?.trim() ?? "";
+                const hasBusinessUnit =
+                  unitText.length > 0 &&
+                  !["-", "—", "–", "n/a", "na", "none", "null"].includes(
+                    unitText.toLowerCase(),
+                  );
                 return (
                   <TableRow
                     key={p.id}
@@ -1072,10 +1081,10 @@ export function ProjectsWorkspace({
                         className="size-3.5 accent-[#00A39D]"
                       />
                     </TableCell>
-                    <TableCell className="py-2.5">
+                    <TableCell className="min-w-0 py-2.5 whitespace-normal">
                       <Link
                         href={`/projects/${p.id}`}
-                        className="flex flex-wrap items-center gap-2 font-medium text-foreground hover:text-primary"
+                        className="flex min-w-0 flex-wrap items-center gap-2 font-medium text-foreground hover:text-primary"
                       >
                         <span>{p.projectName}</span>
                         {isDevelopedByIdg(p.picIdgName) && (
@@ -1111,11 +1120,26 @@ export function ProjectsWorkspace({
                       </Link>
                     </TableCell>
 
-                    <TableCell className="py-2.5">
+                    <TableCell className="w-[180px] py-2.5">
+                      {hasBusinessUnit ? (
+                        <span
+                          title={unitText}
+                          className="inline-block max-w-[164px] truncate rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 align-middle text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          {unitText}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400 dark:text-slate-500">
+                          -
+                        </span>
+                      )}
+                    </TableCell>
+
+                    <TableCell className="py-2.5 whitespace-nowrap">
                       <LifecycleBadge status={p.lifecycleStatus} />
                     </TableCell>
 
-                    <TableCell className="py-2.5 text-right">
+                    <TableCell className="py-2.5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
                         <Link
                           href={`/reports/print/usecase-review?${buildReviewQuery([p.id])}`}
