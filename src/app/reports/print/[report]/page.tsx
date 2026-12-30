@@ -2,7 +2,7 @@ import { Fragment, Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { PrintToolbar } from "@/components/reports/print-toolbar";
-import { parseGlobalFilters } from "@/lib/filters";
+import { parseUsecaseFilters } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
 import { enforceRouteAccess } from "@/lib/rbac-server";
 import {
@@ -333,8 +333,8 @@ async function ReportBody({
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    const filters = parseGlobalFilters(sp);
-    const excludeRetired = sp.showRetired === "0";
+    const filters = parseUsecaseFilters(sp);
+    const excludeRetired = filters.showRetired === false;
     const rows = await buildUsecaseReviewRows(prisma, {
       filters,
       ids,
@@ -348,11 +348,9 @@ async function ReportBody({
     if (ids.length > 0) qs.set("ids", ids.join(","));
     if (filters.q) qs.set("q", filters.q);
     if (filters.project) qs.set("project", filters.project);
-    if (filters.pic) qs.set("pic", filters.pic);
     if (filters.status) qs.set("status", filters.status);
-    if (filters.env) qs.set("env", filters.env);
     if (filters.unit) qs.set("unit", filters.unit);
-    if (filters.goLiveYear) qs.set("goLiveYear", filters.goLiveYear);
+    if (filters.targetYear) qs.set("targetYear", filters.targetYear);
     if (excludeRetired) qs.set("showRetired", "0");
     const queryString = qs.toString();
 
@@ -546,17 +544,12 @@ async function ReportBody({
   }
 
   if (report === "fleet-utilization" || report === "fleet-schedule") {
-    const filters = parseGlobalFilters(sp);
     const role = typeof sp.role === "string" ? sp.role : undefined;
-    const data = await getFleetReportsData({ ...filters, role });
+    const data = await getFleetReportsData({ role });
     const generatedDate = toIsoDate(todayUtc()) ?? "";
 
     const qs = new URLSearchParams();
     if (role) qs.set("role", role);
-    if (filters.env) qs.set("env", filters.env);
-    if (filters.q) qs.set("q", filters.q);
-    if (filters.unit) qs.set("unit", filters.unit);
-    if (filters.status) qs.set("status", filters.status);
     const queryString = qs.toString();
 
     if (report === "fleet-utilization") {

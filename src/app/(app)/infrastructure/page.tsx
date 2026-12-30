@@ -6,18 +6,13 @@ import {
   ServerCardDto,
 } from "@/components/infrastructure/infra-workspace";
 import { getCurrentUser } from "@/lib/auth";
-import { parseGlobalFilters } from "@/lib/filters";
 import { toIsoDate } from "@/server/excel/normalize/dates";
 import { getInfrastructureData } from "@/server/services/queries";
 
-async function InfraContent({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+async function InfraContent() {
   await connection();
-  const [filters, currentUser] = await Promise.all([
-    searchParams.then(parseGlobalFilters),
+  const [infraData, currentUser] = await Promise.all([
+    getInfrastructureData(),
     getCurrentUser(),
   ]);
   const {
@@ -28,7 +23,7 @@ async function InfraContent({
     botProjects,
     eligibleBotServers,
     selectableBotLicenses,
-  } = await getInfrastructureData(filters);
+  } = infraData;
 
   const serverCards: ServerCardDto[] = servers.map((s) => ({
     id: s.id,
@@ -92,6 +87,7 @@ async function InfraContent({
     licenseType: l.licenseType,
     account: l.account,
     serverId: l.serverId,
+    serverDisplayName: l.server?.displayName ?? null,
     hostname: l.server?.hostname ?? l.targetHost ?? "—",
     ipAddress: l.server?.ipAddress ?? l.targetIp ?? "—",
     startDate: toIsoDate(l.startDate),
@@ -99,7 +95,13 @@ async function InfraContent({
     healthStatus: l.eval.status,
     daysRemaining: l.eval.daysRemaining,
     notes: l.notes,
-    attachedRobots: l.robots.map((r) => ({ id: r.id, robotName: r.robotName })),
+    attachedRobots: l.robots.map((r) => ({
+      id: r.id,
+      robotName: r.robotName,
+      serverIp: r.server?.ipAddress ?? null,
+      serverHostname: r.server?.hostname ?? null,
+      serverDisplayName: r.server?.displayName ?? null,
+    })),
   }));
 
   return (
@@ -122,11 +124,7 @@ async function InfraContent({
   );
 }
 
-export default function InfrastructurePage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default function InfrastructurePage() {
   return (
     <Suspense
       fallback={
@@ -135,7 +133,7 @@ export default function InfrastructurePage({
         </div>
       }
     >
-      <InfraContent searchParams={searchParams} />
+      <InfraContent />
     </Suspense>
   );
 }

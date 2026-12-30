@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { ReportsWorkspace } from "@/components/reports/reports-workspace";
-import { parseGlobalFilters } from "@/lib/filters";
 import { enforceRouteAccess } from "@/lib/rbac-server";
 import { getFleetReportsData } from "@/server/services/queries";
 
@@ -13,9 +12,8 @@ async function ReportsContent({
   await connection();
   await enforceRouteAccess("/reports");
   const sp = await searchParams;
-  const filters = parseGlobalFilters(sp);
   const role = typeof sp.role === "string" ? sp.role : undefined;
-  const data = await getFleetReportsData({ ...filters, role });
+  const data = await getFleetReportsData({ role });
 
   return <ReportsWorkspace data={data} />;
 }

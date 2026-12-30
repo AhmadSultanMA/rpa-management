@@ -9,7 +9,8 @@ import {
   ServerRole,
   TaskStatus,
 } from "@prisma/client";
-import { GlobalFilters } from "@/lib/filters";
+import { GlobalFilters, UsecaseFilters } from "@/lib/filters";
+import { sortServerNodes } from "@/lib/natural-sort";
 import { formatMinuteWib } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { CORE_ASP_PICS } from "@/lib/tokens";
@@ -92,28 +93,97 @@ export function buildProjectWhere(filters: GlobalFilters): Prisma.ProjectWhereIn
   if (filters.q) {
     andClauses.push({
       OR: [
-        { projectName: { contains: filters.q } },
-        { projectCode: { contains: filters.q } },
-        { projectRefCode: { contains: filters.q } },
-        { businessUnit: { contains: filters.q } },
+        { projectName: { contains: filters.q, mode: "insensitive" } },
+        { projectCode: { contains: filters.q, mode: "insensitive" } },
+        { projectRefCode: { contains: filters.q, mode: "insensitive" } },
+        { businessUnit: { contains: filters.q, mode: "insensitive" } },
+        {
+          tasks: {
+            some: {
+              taskTitle: { contains: filters.q, mode: "insensitive" },
+            },
+          },
+        },
+        {
+          robots: {
+            some: {
+              server: {
+                ipAddress: { contains: filters.q, mode: "insensitive" },
+              },
+            },
+          },
+        },
       ],
-    });
-  }
-  if (filters.goLiveYear === "none") {
-    andClauses.push({ goLiveDate: null });
-  } else if (filters.goLiveYear && /^\d{4}$/.test(filters.goLiveYear)) {
-    const year = Number(filters.goLiveYear);
-    andClauses.push({
-      goLiveDate: {
-        gte: new Date(Date.UTC(year, 0, 1)),
-        lt: new Date(Date.UTC(year + 1, 0, 1)),
-      },
     });
   }
   if (andClauses.length > 0) {
     where.AND = andClauses;
   }
   return where;
+}
+
+/**
+ * Isolated Prisma where-clause builder strictly for Manage Usecase (/projects),
+ * Unified Review PDF, and Usecase Excel Export.
+ * Combines local filters (q, project, status, unit, targetYear, showRetired) with AND,
+ * and reads year strictly from Project.targetGoLiveDate (UTC) without fallback.
+ */
+export function buildUsecaseWhere(
+  filters: UsecaseFilters,
+): Prisma.ProjectWhereInput {
+  const andClauses: Prisma.ProjectWhereInput[] = [];
+
+  if (filters.showRetired === false) {
+    andClauses.push({ lifecycleStatus: { not: LifecycleStatus.RETIRED } });
+  }
+  if (filters.project) {
+    andClauses.push({ id: filters.project });
+  }
+  if (filters.status) {
+    andClauses.push({ lifecycleStatus: filters.status });
+  }
+  if (filters.unit) {
+    andClauses.push({ businessUnit: filters.unit });
+  }
+  if (filters.q) {
+    andClauses.push({
+      OR: [
+        { projectName: { contains: filters.q, mode: "insensitive" } },
+        { projectCode: { contains: filters.q, mode: "insensitive" } },
+        { projectRefCode: { contains: filters.q, mode: "insensitive" } },
+        { businessUnit: { contains: filters.q, mode: "insensitive" } },
+        {
+          tasks: {
+            some: {
+              taskTitle: { contains: filters.q, mode: "insensitive" },
+            },
+          },
+        },
+        {
+          robots: {
+            some: {
+              server: {
+                ipAddress: { contains: filters.q, mode: "insensitive" },
+              },
+            },
+          },
+        },
+      ],
+    });
+  }
+  if (filters.targetYear === "none") {
+    andClauses.push({ targetGoLiveDate: null });
+  } else if (filters.targetYear && /^\d{4}$/.test(filters.targetYear)) {
+    const year = Number(filters.targetYear);
+    andClauses.push({
+      targetGoLiveDate: {
+        gte: new Date(Date.UTC(year, 0, 1)),
+        lt: new Date(Date.UTC(year + 1, 0, 1)),
+      },
+    });
+  }
+
+  return andClauses.length > 0 ? { AND: andClauses } : {};
 }
 
 function toSchedulable(
@@ -215,7 +285,7 @@ function toTimelineJobInput(
   };
 }
 
-export async function getDashboardData(filters: GlobalFilters) {
+export async function getDashboardData(filters: GlobalFilters = {}) {
   const today = todayUtc();
   const projectWhere = buildProjectWhere(filters);
 
@@ -569,6 +639,97 @@ export async function getProjectsData(filters: GlobalFilters) {
   return { projects, pics, activeServers };
 }
 
+export async function getUsecaseDirectoryData(filters: UsecaseFilters) {
+  const where = buildUsecaseWhere(filters);
+  const yearScopeWhere = buildUsecaseWhere({
+    ...filters,
+    targetYear: undefined,
+  });
+  const catalogWhere: Prisma.ProjectWhereInput =
+    filters.showRetired === false
+      ? { lifecycleStatus: { not: LifecycleStatus.RETIRED } }
+      : {};
+
+  const [projects, catalogProjects, yearScopeProjects, pics] =
+    await Promise.all([
+      prisma.project.findMany({
+        where,
+        include: {
+          leadPic: true,
+          timelines: { orderBy: { phase: "asc" } },
+          tasks: {
+            include: { pic: true, baselinePic: true },
+            orderBy: [{ startDate: "asc" }, { taskTitle: "asc" }],
+          },
+          robots: {
+            include: { server: true, license: true, runSlots: true },
+          },
+          aliases: true,
+        },
+        orderBy: [{ isUnregistered: "asc" }, { projectCode: "asc" }],
+      }),
+      prisma.project.findMany({
+        where: catalogWhere,
+        orderBy: [{ isUnregistered: "asc" }, { projectCode: "asc" }],
+        select: {
+          id: true,
+          projectCode: true,
+          projectName: true,
+          businessUnit: true,
+        },
+      }),
+      prisma.project.findMany({
+        where: yearScopeWhere,
+        select: {
+          targetGoLiveDate: true,
+        },
+      }),
+      prisma.pic.findMany({
+        where: { isActive: true },
+        orderBy: { fullName: "asc" },
+      }),
+    ]);
+
+  const unitOptions = Array.from(
+    new Set(
+      catalogProjects
+        .map((p) => p.businessUnit?.trim())
+        .filter((u): u is string => !!u),
+    ),
+  ).sort((a, b) => a.localeCompare(b));
+
+  const yearCounts = new Map<string, number>();
+  let noTargetCount = 0;
+  for (const row of yearScopeProjects) {
+    const iso = toIsoDate(row.targetGoLiveDate);
+    const year = iso ? iso.slice(0, 4) : "";
+    if (/^\d{4}$/.test(year)) {
+      yearCounts.set(year, (yearCounts.get(year) ?? 0) + 1);
+    } else {
+      noTargetCount++;
+    }
+  }
+  const targetYearOptions = Array.from(yearCounts.entries())
+    .sort((a, b) => Number(b[0]) - Number(a[0]))
+    .map(([year, count]) => ({ year, count }));
+
+  return {
+    projects,
+    projectOptions: catalogProjects.map((p) => ({
+      id: p.id,
+      projectCode: p.projectCode,
+      projectName: p.projectName,
+    })),
+    unitOptions,
+    targetYearStats: {
+      total: yearScopeProjects.length,
+      options: targetYearOptions,
+      noTargetCount,
+    },
+    pics,
+  };
+}
+
 export async function getProjectDetailData(projectId: string) {
   const today = todayUtc();
   const [project, pics] = await Promise.all([
@@ -878,7 +1039,7 @@ export async function getRobotsData(filters: GlobalFilters) {
   };
 }
 
-export async function getInfrastructureData(filters: GlobalFilters) {
+export async function getInfrastructureData(filters: GlobalFilters = {}) {
   const today = todayUtc();
   const tiersSetting = await prisma.appSetting.findUnique({ where: { key: "capacity_tiers" } });
   const tiers = Array.isArray(tiersSetting?.value)
@@ -923,7 +1084,22 @@ export async function getInfrastructureData(filters: GlobalFilters) {
     }),
     prisma.license.findMany({
       where: filters.env ? { server: { environment: filters.env } } : undefined,
-      include: { server: true, robots: { select: { id: true, robotName: true } } },
+      include: {
+        server: true,
+        robots: {
+          select: {
+            id: true,
+            robotName: true,
+            server: {
+              select: {
+                ipAddress: true,
+                hostname: true,
+                displayName: true,
+              },
+            },
+          },
+        },
+      },
       orderBy: [{ vendor: "asc" }, { licenseCode: "asc" }],
     }),
     prisma.sftpEndpoint.findMany({ orderBy: { host: "asc" } }),
@@ -944,57 +1120,67 @@ export async function getInfrastructureData(filters: GlobalFilters) {
     }),
   ]);
 
-  const servers = serversRaw.map((srv) => {
-    const activeJobs = srv.robots.filter(
-      (r) => r.operationalStatus === BotStatus.ACTIVE || r.operationalStatus === BotStatus.PLANNED,
-    );
-    const botTimeline = buildServerBotTimeline(
-      {
-        serverKey: srv.ipAddress,
-        serverId: srv.id,
-        serverIp: srv.ipAddress,
-        serverHostname: srv.hostname,
-        serverDisplayName: srv.displayName,
-      },
-      srv.robots.map((r) =>
-        toTimelineJobInput({
-          ...r,
-          server: srv,
-        }),
-      ),
-      { includePlanned: true },
-    );
-    const capacity = evaluateServerCapacity(
-      srv.ramGb,
-      activeJobs.length,
-      botTimeline.usedMinutes,
-      tiers,
-    );
-    const evaluatedLicenses = srv.licenses.map((l) => ({
-      ...l,
-      eval: evaluateLicenseExpiry(l.expiryDate, today),
-    }));
+  const servers = sortServerNodes(
+    serversRaw.map((srv) => {
+      const activeJobs = srv.robots.filter(
+        (r) =>
+          r.operationalStatus === BotStatus.ACTIVE ||
+          r.operationalStatus === BotStatus.PLANNED,
+      );
+      const botTimeline = buildServerBotTimeline(
+        {
+          serverKey: srv.ipAddress,
+          serverId: srv.id,
+          serverIp: srv.ipAddress,
+          serverHostname: srv.hostname,
+          serverDisplayName: srv.displayName,
+        },
+        srv.robots.map((r) =>
+          toTimelineJobInput({
+            ...r,
+            server: srv,
+          }),
+        ),
+        { includePlanned: true },
+      );
+      const capacity = evaluateServerCapacity(
+        srv.ramGb,
+        activeJobs.length,
+        botTimeline.usedMinutes,
+        tiers,
+      );
+      const evaluatedLicenses = srv.licenses.map((l) => ({
+        ...l,
+        eval: evaluateLicenseExpiry(l.expiryDate, today),
+      }));
 
-    return {
-      ...srv,
-      capacity,
-      botTimeline,
-      evaluatedLicenses,
-    };
-  });
+      return {
+        ...srv,
+        capacity,
+        botTimeline,
+        evaluatedLicenses,
+      };
+    }),
+  );
 
   const licenses = licensesRaw.map((l) => ({
     ...l,
     eval: evaluateLicenseExpiry(l.expiryDate, today),
   }));
 
-  const eligibleBotServers = serversRaw.filter((srv) => {
-    if (srv.status !== NodeStatus.ACTIVE) return false;
-    if (srv.role !== "ROBOT_UNATTENDED" && srv.role !== "ROBOT_ATTENDED") return false;
-    const uipathLics = srv.licenses.filter((l) => l.vendor === "UiPath");
-    if (uipathLics.length === 0) return true;
-    return uipathLics.some((l) => evaluateLicenseExpiry(l.expiryDate, today).status !== "Expired");
-  });
+  const eligibleBotServers = sortServerNodes(
+    serversRaw.filter((srv) => {
+      if (srv.status !== NodeStatus.ACTIVE) return false;
+      if (srv.role !== "ROBOT_UNATTENDED" && srv.role !== "ROBOT_ATTENDED") {
+        return false;
+      }
+      const uipathLics = srv.licenses.filter((l) => l.vendor === "UiPath");
+      if (uipathLics.length === 0) return true;
+      return uipathLics.some(
+        (l) => evaluateLicenseExpiry(l.expiryDate, today).status !== "Expired",
+      );
+    }),
+  );
 
   const selectableBotLicenses = licenses
     .filter((l) => l.eval.status !== "Expired")
@@ -1232,7 +1418,7 @@ export async function getFleetReportsData(
     }),
   ]);
 
-  const servers: FleetReportServerDto[] = serversRaw.map((srv) => {
+  const servers: FleetReportServerDto[] = sortServerNodes(serversRaw).map((srv) => {
     const botTimeline = buildServerBotTimeline(
       {
         serverKey: srv.ipAddress,

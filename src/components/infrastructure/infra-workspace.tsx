@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   BotStatus,
@@ -23,6 +23,8 @@ import {
   HardDriveIcon,
   PencilIcon,
   PlusIcon,
+  RotateCcwIcon,
+  SearchIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
@@ -68,6 +70,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { SessionUser } from "@/lib/auth";
 import { formatMinuteWib } from "@/lib/format";
+import { sortServerNodes } from "@/lib/natural-sort";
 import { canManageInfraMaster, canMutateRobots } from "@/lib/rbac";
 import { BOT_STATUS_META, ENV_LABELS, LICENSE_TYPE_META } from "@/lib/tokens";
 import {
@@ -151,6 +154,7 @@ export interface LicenseRowDto {
   licenseType: LicenseType;
   account: string | null;
   serverId: string | null;
+  serverDisplayName: string | null;
   hostname: string;
   ipAddress: string;
   startDate: string | null;
@@ -158,7 +162,13 @@ export interface LicenseRowDto {
   healthStatus: LicenseHealthStatus;
   daysRemaining: number | null;
   notes: string | null;
-  attachedRobots: Array<{ id: string; robotName: string }>;
+  attachedRobots: Array<{
+    id: string;
+    robotName: string;
+    serverIp: string | null;
+    serverHostname: string | null;
+    serverDisplayName: string | null;
+  }>;
 }
 
 export interface SftpEndpointDto {
@@ -233,6 +243,40 @@ function formatSupportApps(apps: Record<string, unknown> | null): string {
     .join(", ");
 }
 
+function matchesServerNodeQuery(
+  srv: Pick<ServerCardDto, "displayName" | "hostname" | "ipAddress">,
+  rawQuery: string,
+): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  return (
+    srv.displayName.toLowerCase().includes(q) ||
+    srv.hostname.toLowerCase().includes(q) ||
+    srv.ipAddress.toLowerCase().includes(q)
+  );
+}
+
+function matchesLicenseQuery(lic: LicenseRowDto, rawQuery: string): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  const candidates: Array<string | null | undefined> = [
+    lic.licenseCode,
+    lic.vendor,
+    lic.account,
+    lic.notes,
+    lic.serverDisplayName,
+    lic.hostname !== "—" ? lic.hostname : null,
+    lic.ipAddress !== "—" ? lic.ipAddress : null,
+    ...lic.attachedRobots.flatMap((r) => [
+      r.robotName,
+      r.serverIp,
+      r.serverHostname,
+      r.serverDisplayName,
+    ]),
+  ];
+  return candidates.some((val) => val && val.toLowerCase().includes(q));
+}
+
 export function InfraWorkspace({
   servers,
   licenses,
@@ -283,11 +327,106 @@ export function InfraWorkspace({
         : rawTab === "sftp"
           ? "sftp"
           : "servers";
-  const [roleFilter, setRoleFilter] = useState<string>("ALL");
 
-  // Reset main scroll container when switching sidebar sub-menu tab
+  // Isolated per-sub-menu local search & pill states (persisted per active tab in URL)
+  const [serverQ, setServerQ] = useState<string>(() =>
+    activeTab === "servers" ? (searchParams.get("serverQ") ?? "") : "",
+  );
+  const [roleFilter, setRoleFilter] = useState<string>(() => {
+    if (activeTab !== "servers") return "ALL";
+    const raw = searchParams.get("serverRole") ?? "";
+    return SERVER_ROLES.includes(raw as ServerRole) ? raw : "ALL";
+  });
+
+  const [timelineQ, setTimelineQ] = useState<string>(() =>
+    activeTab === "timeline" ? (searchParams.get("timelineQ") ?? "") : "",
+  );
+  const [timelineRole, setTimelineRole] = useState<
+    "ALL" | "ROBOT_UNATTENDED" | "ROBOT_ATTENDED"
+  >(() => {
+    if (activeTab !== "timeline") return "ALL";
+    const raw = searchParams.get("timelineRole") ?? "";
+    return raw === "ROBOT_UNATTENDED" || raw === "ROBOT_ATTENDED" ? raw : "ALL";
+  });
+
+  const [licenseQ, setLicenseQ] = useState<string>(() =>
+    activeTab === "licenses" ? (searchParams.get("licenseQ") ?? "") : "",
+  );
+  const [licenseTypeFilter, setLicenseTypeFilter] = useState<
+    "ALL" | LicenseType
+  >(() => {
+    if (activeTab !== "licenses") return "ALL";
+    const raw = searchParams.get("licenseType") ?? "";
+    return LICENSE_TYPES.includes(raw as LicenseType)
+      ? (raw as LicenseType)
+      : "ALL";
+  });
+
+  const syncInfraTabUrl = (
+    tab: "servers" | "timeline" | "licenses" | "sftp",
+    params: Record<string, string | undefined>,
+  ) => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams();
+    sp.set("tab", tab);
+    for (const [k, v] of Object.entries(params)) {
+      if (v && v !== "ALL" && v.trim() !== "") {
+        sp.set(k, v.trim());
+      }
+    }
+    window.history.replaceState(null, "", `/infrastructure?${sp.toString()}`);
+  };
+
+  const updateServerFilters = (nextQ: string, nextRole: string) => {
+    setServerQ(nextQ);
+    setRoleFilter(nextRole);
+    syncInfraTabUrl("servers", {
+      serverQ: nextQ,
+      serverRole: nextRole,
+    });
+  };
+
+  const updateTimelineFilters = (
+    nextQ: string,
+    nextRole: "ALL" | "ROBOT_UNATTENDED" | "ROBOT_ATTENDED",
+  ) => {
+    setTimelineQ(nextQ);
+    setTimelineRole(nextRole);
+    syncInfraTabUrl("timeline", {
+      timelineQ: nextQ,
+      timelineRole: nextRole,
+    });
+  };
+
+  const updateLicenseFilters = (
+    nextQ: string,
+    nextType: "ALL" | LicenseType,
+  ) => {
+    setLicenseQ(nextQ);
+    setLicenseTypeFilter(nextType);
+    syncInfraTabUrl("licenses", {
+      licenseQ: nextQ,
+      licenseType: nextType,
+    });
+  };
+
+  // Reset main scroll container and clean inactive tab filters when switching sidebar sub-menu tab
   useEffect(() => {
     document.querySelector("main")?.scrollTo({ top: 0 });
+    queueMicrotask(() => {
+      if (activeTab !== "servers") {
+        setServerQ("");
+        setRoleFilter("ALL");
+      }
+      if (activeTab !== "timeline") {
+        setTimelineQ("");
+        setTimelineRole("ALL");
+      }
+      if (activeTab !== "licenses") {
+        setLicenseQ("");
+        setLicenseTypeFilter("ALL");
+      }
+    });
   }, [activeTab]);
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [expandedBotServers, setExpandedBotServers] = useState<Set<string>>(
@@ -468,14 +607,56 @@ export function InfraWorkspace({
     });
   };
 
-  const visibleServers = servers.filter(
-    (s) => roleFilter === "ALL" || s.role === roleFilter,
+  const sortedServers = useMemo(() => sortServerNodes(servers), [servers]);
+
+  const searchMatchedServers = useMemo(
+    () => sortedServers.filter((s) => matchesServerNodeQuery(s, serverQ)),
+    [sortedServers, serverQ],
   );
-  const botTimelineServers = servers.filter(
-    (s) =>
-      s.role === "ROBOT_UNATTENDED" ||
-      s.role === "ROBOT_ATTENDED" ||
-      s.robots.length > 0,
+  const visibleServers = useMemo(
+    () =>
+      searchMatchedServers.filter(
+        (s) => roleFilter === "ALL" || s.role === roleFilter,
+      ),
+    [searchMatchedServers, roleFilter],
+  );
+
+  const baseBotTimelineServers = useMemo(
+    () =>
+      sortedServers.filter(
+        (s) =>
+          s.role === "ROBOT_UNATTENDED" ||
+          s.role === "ROBOT_ATTENDED" ||
+          s.robots.length > 0,
+      ),
+    [sortedServers],
+  );
+  const searchMatchedTimelineServers = useMemo(
+    () =>
+      baseBotTimelineServers.filter((s) =>
+        matchesServerNodeQuery(s, timelineQ),
+      ),
+    [baseBotTimelineServers, timelineQ],
+  );
+  const botTimelineServers = useMemo(
+    () =>
+      searchMatchedTimelineServers.filter(
+        (s) => timelineRole === "ALL" || s.role === timelineRole,
+      ),
+    [searchMatchedTimelineServers, timelineRole],
+  );
+
+  const searchMatchedLicenses = useMemo(
+    () => licenses.filter((l) => matchesLicenseQuery(l, licenseQ)),
+    [licenses, licenseQ],
+  );
+  const visibleLicenses = useMemo(
+    () =>
+      searchMatchedLicenses.filter(
+        (l) =>
+          licenseTypeFilter === "ALL" || l.licenseType === licenseTypeFilter,
+      ),
+    [searchMatchedLicenses, licenseTypeFilter],
   );
   const allBotServersExpanded =
     botTimelineServers.length > 0 &&
@@ -744,7 +925,7 @@ export function InfraWorkspace({
 
   return (
     <div className="space-y-4">
-      <div className="sticky -top-4 z-10 -mx-4 -mt-4 space-y-2.5 border-b bg-background px-4 py-3 md:-top-6 md:-mx-6 md:-mt-6 md:px-6">
+      <div className="sticky -top-4 z-10 -mx-4 -mt-4 space-y-2.5 border-b bg-background px-4 py-3 md:-top-6 md:-mx-6 md:-mt-6 md:px-6 print:hidden">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
             Infrastructure, Licenses &amp; Endpoints (IP RPA &amp; SFTP)
@@ -765,112 +946,293 @@ export function InfraWorkspace({
           </p>
         </div>
 
-        {/* Active Sub-Menu Sticky Toolbar (filters + Add/Register controls) */}
+        {/* Active Sub-Menu Sticky Toolbar (isolated per sub-menu) */}
         {activeTab === "servers" &&
           (() => {
-            const countByRole = (role: ServerRole) =>
-              servers.filter((s) => s.role === role).length;
+            const countMatchedByRole = (role: ServerRole) =>
+              searchMatchedServers.filter((s) => s.role === role).length;
             return (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  {(
-                    [
-                      ["ALL", `All (${servers.length})`],
-                      [
-                        "ROBOT_UNATTENDED",
-                        `Unattended Bots (${countByRole("ROBOT_UNATTENDED")})`,
-                      ],
-                      [
-                        "ROBOT_ATTENDED",
-                        `Attended Bots (${countByRole("ROBOT_ATTENDED")})`,
-                      ],
-                      [
-                        "ORCHESTRATOR",
-                        `Orchestrator (${countByRole("ORCHESTRATOR")})`,
-                      ],
-                      ["DATABASE", `Database (${countByRole("DATABASE")})`],
-                      [
-                        "STUDIO",
-                        `Studio Dev PCs (${countByRole("STUDIO")})`,
-                      ],
-                    ] as const
-                  ).map(([val, label]) => (
-                    <Button
-                      key={val}
-                      size="xs"
-                      variant={roleFilter === val ? "default" : "outline"}
-                      onClick={() => setRoleFilter(val)}
+              <div className="space-y-2">
+                {/* 1. Local Search by Server Name & IP (above role pills) */}
+                <div className="relative max-w-sm">
+                  <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="text"
+                    value={serverQ}
+                    onChange={(e) =>
+                      updateServerFilters(e.target.value, roleFilter)
+                    }
+                    placeholder="Search nama server atau IP..."
+                    aria-label="Search Server Nodes by name or IP"
+                    className="h-8 pr-7 pl-8 text-xs"
+                  />
+                  {serverQ.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => updateServerFilters("", roleFilter)}
+                      aria-label="Clear server search"
+                      className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
                     >
-                      {label}
-                    </Button>
-                  ))}
+                      <XIcon className="size-3.5" />
+                    </button>
+                  )}
                 </div>
 
-                {canEditInfra && (
-                  <Button size="sm" onClick={openCreateServer}>
-                    <PlusIcon className="size-4" />
-                    Add Server Node
-                  </Button>
-                )}
+                {/* 2. Role Pills with dynamic (N) counts + Add Server Node */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(
+                      [
+                        ["ALL", `All (${searchMatchedServers.length})`],
+                        [
+                          "ROBOT_UNATTENDED",
+                          `Unattended Bots (${countMatchedByRole("ROBOT_UNATTENDED")})`,
+                        ],
+                        [
+                          "ROBOT_ATTENDED",
+                          `Attended Bots (${countMatchedByRole("ROBOT_ATTENDED")})`,
+                        ],
+                        [
+                          "ORCHESTRATOR",
+                          `Orchestrator (${countMatchedByRole("ORCHESTRATOR")})`,
+                        ],
+                        [
+                          "DATABASE",
+                          `Database (${countMatchedByRole("DATABASE")})`,
+                        ],
+                        [
+                          "STUDIO",
+                          `Studio Dev PCs (${countMatchedByRole("STUDIO")})`,
+                        ],
+                      ] as const
+                    ).map(([val, label]) => {
+                      const isActive = roleFilter === val;
+                      return (
+                        <Button
+                          key={val}
+                          type="button"
+                          size="xs"
+                          variant={isActive ? "default" : "outline"}
+                          onClick={() => updateServerFilters(serverQ, val)}
+                          className={
+                            isActive
+                              ? "rounded-full border border-[#00A39D] bg-[#00A39D] px-3 text-white hover:bg-[#008C87]"
+                              : "rounded-full px-3"
+                          }
+                        >
+                          {label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+
+                  {canEditInfra && (
+                    <Button size="sm" onClick={openCreateServer}>
+                      <PlusIcon className="size-4" />
+                      Add Server Node
+                    </Button>
+                  )}
+                </div>
               </div>
             );
           })()}
 
         {activeTab === "timeline" && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">
-              Struktur terpadu{" "}
-              <strong>1 Server — 1 Bot Runner — Banyak Jobs</strong>{" "}
-              menggunakan mesin FIFO 24 jam (1.440 menit/hari), lengkap dengan
-              register/edit bot &amp; pemetaan slot kosong.
-            </p>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={allBotServersExpanded || botTimelineServers.length === 0}
-                onClick={() =>
-                  setExpandedBotServers(
-                    new Set(botTimelineServers.map((s) => s.id)),
-                  )
-                }
-              >
-                <ChevronsUpDownIcon className="size-3.5" />
-                Expand All
-              </Button>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={allBotServersCollapsed}
-                onClick={() => setExpandedBotServers(new Set())}
-              >
-                <ChevronsDownUpIcon className="size-3.5" />
-                Collapse All
-              </Button>
-              {canEditBots && (
-                <Button size="sm" onClick={() => openCreateBot()}>
-                  <PlusIcon className="size-4" />
-                  Register Bot Job
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                Struktur terpadu{" "}
+                <strong>1 Server — 1 Bot Runner — Banyak Jobs</strong>{" "}
+                menggunakan mesin FIFO 24 jam (1.440 menit/hari), lengkap dengan
+                register/edit bot &amp; pemetaan slot kosong.
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={
+                    allBotServersExpanded || botTimelineServers.length === 0
+                  }
+                  onClick={() =>
+                    setExpandedBotServers(
+                      new Set(botTimelineServers.map((s) => s.id)),
+                    )
+                  }
+                >
+                  <ChevronsUpDownIcon className="size-3.5" />
+                  Expand All
                 </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={allBotServersCollapsed}
+                  onClick={() => setExpandedBotServers(new Set())}
+                >
+                  <ChevronsDownUpIcon className="size-3.5" />
+                  Collapse All
+                </Button>
+                {canEditBots && (
+                  <Button size="sm" onClick={() => openCreateBot()}>
+                    <PlusIcon className="size-4" />
+                    Register Bot Job
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {/* Local Filter: Search by Server Name & IP + Role Pills */}
+            <div className="relative max-w-sm">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="text"
+                value={timelineQ}
+                onChange={(e) =>
+                  updateTimelineFilters(e.target.value, timelineRole)
+                }
+                placeholder="Search nama server atau IP..."
+                aria-label="Search Timeline servers by name or IP"
+                className="h-8 pr-7 pl-8 text-xs"
+              />
+              {timelineQ.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => updateTimelineFilters("", timelineRole)}
+                  aria-label="Clear timeline search"
+                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                >
+                  <XIcon className="size-3.5" />
+                </button>
               )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  ["ALL", `All (${searchMatchedTimelineServers.length})`],
+                  [
+                    "ROBOT_UNATTENDED",
+                    `Unattended Bots (${searchMatchedTimelineServers.filter((s) => s.role === "ROBOT_UNATTENDED").length})`,
+                  ],
+                  [
+                    "ROBOT_ATTENDED",
+                    `Attended Bots (${searchMatchedTimelineServers.filter((s) => s.role === "ROBOT_ATTENDED").length})`,
+                  ],
+                ] as const
+              ).map(([val, label]) => {
+                const isActive = timelineRole === val;
+                return (
+                  <Button
+                    key={val}
+                    type="button"
+                    size="xs"
+                    variant={isActive ? "default" : "outline"}
+                    onClick={() => updateTimelineFilters(timelineQ, val)}
+                    className={
+                      isActive
+                        ? "rounded-full border border-[#00A39D] bg-[#00A39D] px-3 text-white hover:bg-[#008C87]"
+                        : "rounded-full px-3"
+                    }
+                  >
+                    {label}
+                  </Button>
+                );
+              })}
             </div>
           </div>
         )}
 
-        {activeTab === "licenses" && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">
-              Inline expiry edits &amp; full license management automatically
-              trigger Capacity Guard compliance evaluation.
-            </p>
-            {canEditInfra && (
-              <Button size="sm" onClick={openCreateLicense}>
-                <PlusIcon className="size-4" />
-                Add License
-              </Button>
-            )}
-          </div>
-        )}
+        {activeTab === "licenses" &&
+          (() => {
+            const countMatchedByLicenseType = (type: LicenseType) =>
+              searchMatchedLicenses.filter((l) => l.licenseType === type)
+                .length;
+            return (
+              <div className="space-y-2">
+                {/* 1. Local Search by License Name/Code/Vendor/Account & Bound Server IP/Host */}
+                <div className="relative max-w-sm">
+                  <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="text"
+                    value={licenseQ}
+                    onChange={(e) =>
+                      updateLicenseFilters(e.target.value, licenseTypeFilter)
+                    }
+                    placeholder="Search nama lisensi atau IP..."
+                    aria-label="Search Licenses by name or IP"
+                    className="h-8 pr-7 pl-8 text-xs"
+                  />
+                  {licenseQ.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateLicenseFilters("", licenseTypeFilter)
+                      }
+                      aria-label="Clear license search"
+                      className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                    >
+                      <XIcon className="size-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* 2. LicenseType Pills (5 active enums, matching Server Nodes pills) + Add License */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(
+                      [
+                        ["ALL", `All (${searchMatchedLicenses.length})`],
+                        [
+                          "UNATTENDED",
+                          `Unattended (${countMatchedByLicenseType("UNATTENDED")})`,
+                        ],
+                        [
+                          "ATTENDED",
+                          `Attended (${countMatchedByLicenseType("ATTENDED")})`,
+                        ],
+                        [
+                          "STUDIO",
+                          `Studio (${countMatchedByLicenseType("STUDIO")})`,
+                        ],
+                        [
+                          "ORCHESTRATOR",
+                          `Orchestrator (${countMatchedByLicenseType("ORCHESTRATOR")})`,
+                        ],
+                        [
+                          "DATABASE",
+                          `Database (${countMatchedByLicenseType("DATABASE")})`,
+                        ],
+                      ] as const
+                    ).map(([val, label]) => {
+                      const isActive = licenseTypeFilter === val;
+                      return (
+                        <Button
+                          key={val}
+                          type="button"
+                          size="xs"
+                          variant={isActive ? "default" : "outline"}
+                          onClick={() => updateLicenseFilters(licenseQ, val)}
+                          className={
+                            isActive
+                              ? "rounded-full border border-[#00A39D] bg-[#00A39D] px-3 text-white hover:bg-[#008C87]"
+                              : "rounded-full px-3"
+                          }
+                        >
+                          {label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+
+                  {canEditInfra && (
+                    <Button size="sm" onClick={openCreateLicense}>
+                      <PlusIcon className="size-4" />
+                      Add License
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
         {activeTab === "sftp" && (
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -891,6 +1253,25 @@ export function InfraWorkspace({
       {/* 1. SERVER NODES VIEW */}
       {activeTab === "servers" && (
         <div className="space-y-3">
+          {visibleServers.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-xl border bg-card py-12 text-center text-xs text-muted-foreground">
+              <span>
+                Tidak ada server node yang cocok dengan filter / pencarian saat
+                ini.
+              </span>
+              {(serverQ.trim().length > 0 || roleFilter !== "ALL") && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => updateServerFilters("", "ALL")}
+                >
+                  <RotateCcwIcon className="size-3" />
+                  Reset Filter
+                </Button>
+              )}
+            </div>
+          ) : (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {visibleServers.map((srv) => (
               <Card
@@ -899,16 +1280,24 @@ export function InfraWorkspace({
                 className="cursor-pointer transition hover:border-primary/50"
               >
                 <CardHeader className="pb-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <CardTitle className="truncate text-sm font-semibold">
+                  <div className="flex min-w-0 items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <CardTitle
+                        title={srv.displayName}
+                        className="truncate text-sm font-semibold"
+                      >
                         {srv.displayName}
                       </CardTitle>
-                      <CardDescription className="font-mono text-xs tabular-nums">
+                      <CardDescription
+                        title={`${srv.ipAddress} • ${srv.hostname}`}
+                        className="truncate font-mono text-xs tabular-nums"
+                      >
                         {srv.ipAddress} • {srv.hostname}
                       </CardDescription>
                     </div>
-                    <CapacityLevelBadge level={srv.capacity.level} />
+                    <div className="shrink-0">
+                      <CapacityLevelBadge level={srv.capacity.level} />
+                    </div>
                   </div>
                 </CardHeader>
 
@@ -936,7 +1325,7 @@ export function InfraWorkspace({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
                     <span className="text-muted-foreground">
                       24h Load:{" "}
                       <strong className="font-mono tabular-nums text-foreground">
@@ -1001,12 +1390,31 @@ export function InfraWorkspace({
               </Card>
             ))}
           </div>
+          )}
         </div>
       )}
 
       {/* 1B. 1 SERVER -> 1 BOT -> MANY JOBS + 24H FREE / IDLE SLOT MAP */}
       {activeTab === "timeline" && (
         <div className="space-y-3">
+          {botTimelineServers.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-xl border bg-card py-12 text-center text-xs text-muted-foreground">
+              <span>
+                Tidak ada server robot yang cocok dengan pencarian saat ini.
+              </span>
+              {(timelineQ.trim().length > 0 || timelineRole !== "ALL") && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => updateTimelineFilters("", "ALL")}
+                >
+                  <RotateCcwIcon className="size-3" />
+                  Reset Filter
+                </Button>
+              )}
+            </div>
+          ) : (
           <div className="space-y-2.5">
             {botTimelineServers.map((srv) => {
               const tl = srv.botTimeline;
@@ -1214,6 +1622,7 @@ export function InfraWorkspace({
               );
             })}
           </div>
+          )}
         </div>
       )}
 
@@ -1238,7 +1647,34 @@ export function InfraWorkspace({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {licenses.map((lic) => (
+                {visibleLicenses.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={canEditInfra ? 7 : 6}
+                      className="py-10 text-center text-xs text-muted-foreground"
+                    >
+                      <div className="flex flex-col items-center justify-center gap-2">
+                        <span>
+                          Tidak ada lisensi yang cocok dengan filter / pencarian
+                          saat ini.
+                        </span>
+                        {(licenseQ.trim().length > 0 ||
+                          licenseTypeFilter !== "ALL") && (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() => updateLicenseFilters("", "ALL")}
+                          >
+                            <RotateCcwIcon className="size-3" />
+                            Reset Filter
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  visibleLicenses.map((lic) => (
                   <TableRow key={lic.id}>
                     <TableCell className="py-2 font-mono text-xs font-medium">
                       {lic.licenseCode}
@@ -1326,7 +1762,8 @@ export function InfraWorkspace({
                       </TableCell>
                     )}
                   </TableRow>
-                ))}
+                  ))
+                )}
               </TableBody>
             </Table>
           </div>

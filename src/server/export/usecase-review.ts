@@ -1,6 +1,6 @@
 import { BotStatus, LifecycleStatus, PrismaClient, Priority } from "@prisma/client";
 import * as XLSX from "xlsx";
-import { GlobalFilters } from "@/lib/filters";
+import { UsecaseFilters } from "@/lib/filters";
 import { formatMinuteWib } from "@/lib/format";
 import { LIFECYCLE_META } from "@/lib/tokens";
 import {
@@ -8,7 +8,7 @@ import {
   TimelineJobInput,
 } from "../domain/capacity-guard/robot-timeline";
 import { DayCode } from "../excel/normalize/schedule";
-import { buildProjectWhere } from "../services/queries";
+import { buildUsecaseWhere } from "../services/queries";
 
 export interface UsecaseReviewRow {
   id: string;
@@ -51,24 +51,20 @@ export function chunkUsecasePages<T>(items: T[], pageSize = 4): T[][] {
 export async function buildUsecaseReviewRows(
   prisma: PrismaClient,
   options: {
-    filters?: GlobalFilters;
+    filters?: UsecaseFilters;
     ids?: string[];
     excludeRetired?: boolean;
   } = {},
 ): Promise<UsecaseReviewRow[]> {
   const ids = (options.ids ?? []).filter((id) => id.trim().length > 0);
-  const filters = options.filters ?? {};
+  const filters: UsecaseFilters = {
+    ...(options.filters ?? {}),
+    showRetired: options.excludeRetired
+      ? false
+      : (options.filters?.showRetired ?? true),
+  };
   const where =
-    ids.length > 0
-      ? { id: { in: ids } }
-      : options.excludeRetired
-        ? {
-            AND: [
-              buildProjectWhere(filters),
-              { lifecycleStatus: { not: LifecycleStatus.RETIRED } },
-            ],
-          }
-        : buildProjectWhere(filters);
+    ids.length > 0 ? { id: { in: ids } } : buildUsecaseWhere(filters);
 
   const [projects, allRobots] = await Promise.all([
     prisma.project.findMany({

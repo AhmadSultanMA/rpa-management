@@ -10,7 +10,6 @@ import {
   LayersIcon,
   SparklesIcon,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -28,14 +27,6 @@ export interface PlanRpaProjectDto {
   description: string | null;
   targetGoLiveDate: string | null; // Strict UTC ISO YYYY-MM-DD from Project.targetGoLiveDate
 }
-
-const PRIORITY_RANK: Record<Priority, number> = {
-  CRITICAL: 0,
-  HIGH: 1,
-  MEDIUM: 2,
-  LOW: 3,
-  NON_ACTIVE: 4,
-};
 
 const STATUS_RANK: Record<LifecycleStatus, number> = {
   LIVE: 0,
@@ -93,14 +84,13 @@ export function PlanRpaSummary({
     /^\d{4}$/.test(rawParam) ? Number(rawParam) : defaultYear;
 
   const handleYearChange = (val: string) => {
-    const next = new URLSearchParams(searchParams.toString());
     if (!val || Number(val) === defaultYear) {
-      next.delete("targetYear");
-    } else {
-      next.set("targetYear", val);
+      router.replace(pathname, { scroll: false });
+      return;
     }
-    const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    const next = new URLSearchParams();
+    next.set("targetYear", val);
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
   };
 
   // Single source of calculation for Header + Column 1 + Column 2 + Column 3
@@ -120,28 +110,32 @@ export function PlanRpaSummary({
       (p) => extractYearUtc(p.targetGoLiveDate) === null,
     ).length;
 
-    const newInYear = nonRetired.filter(
-      (p) => extractYearUtc(p.targetGoLiveDate) === selectedYear,
+    // 1. Use Case Baru (Y): targetGoLiveDate in Y, excluding LIVE and RETIRED
+    const newUseCases = projects.filter(
+      (p) =>
+        extractYearUtc(p.targetGoLiveDate) === selectedYear &&
+        p.lifecycleStatus !== "LIVE" &&
+        p.lifecycleStatus !== "RETIRED",
     );
-    const existingBefore = nonRetired.filter((p) => {
+
+    // Reconciliation info: projects targeting Y that are already LIVE
+    const liveInSelectedYear = projects.filter(
+      (p) =>
+        extractYearUtc(p.targetGoLiveDate) === selectedYear &&
+        p.lifecycleStatus === "LIVE",
+    ).length;
+
+    // 2. Use Case Eksisting (<= Y-1): targetGoLiveDate < Y, excluding RETIRED (LIVE stays included)
+    const existingUseCases = projects.filter((p) => {
       const y = extractYearUtc(p.targetGoLiveDate);
-      return y !== null && y < selectedYear;
+      return y !== null && y < selectedYear && p.lifecycleStatus !== "RETIRED";
     });
 
-    const existingYears = new Set<number>();
-    for (const p of existingBefore) {
-      const y = extractYearUtc(p.targetGoLiveDate);
-      if (y !== null) existingYears.add(y);
-    }
-    const prevYear = selectedYear - 1;
-    const existingLabel =
-      existingYears.size === 1 && existingYears.has(prevYear)
-        ? `Eksisting ${prevYear}`
-        : `Eksisting ≤ ${prevYear}`;
+    const existingLabel = `Eksisting ≤ ${selectedYear - 1}`;
 
-    // Unit counts for newInYear (using Project.businessUnit)
+    // Unit counts for newUseCases (using Project.businessUnit)
     const unitMap = new Map<string, number>();
-    for (const p of newInYear) {
+    for (const p of newUseCases) {
       const unit = p.businessUnit?.trim() || "OTHER";
       unitMap.set(unit, (unitMap.get(unit) ?? 0) + 1);
     }
@@ -191,12 +185,10 @@ export function PlanRpaSummary({
       .slice(2)
       .reduce((s, u) => s + u.count, 0);
 
-    // Top 6 Use Cases for Column 3 (priority -> status -> targetGoLiveDate)
-    const top6 = [...newInYear]
+    // 4. Top Use Cases for Column 3: strictly from newUseCases with priority === "HIGH"
+    const highNewUseCases = [...newUseCases]
+      .filter((p) => p.priority === "HIGH")
       .sort((a, b) => {
-        const pDiff =
-          (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
-        if (pDiff !== 0) return pDiff;
         const sDiff =
           (STATUS_RANK[a.lifecycleStatus] ?? 99) -
           (STATUS_RANK[b.lifecycleStatus] ?? 99);
@@ -204,8 +196,8 @@ export function PlanRpaSummary({
         const dA = a.targetGoLiveDate ?? "9999-12-31";
         const dB = b.targetGoLiveDate ?? "9999-12-31";
         return dA.localeCompare(dB) || a.projectName.localeCompare(b.projectName);
-      })
-      .slice(0, 6);
+      });
+    const topUseCases = highNewUseCases.slice(0, 6);
 
     return {
       liveCount,
@@ -213,9 +205,10 @@ export function PlanRpaSummary({
       onHoldCount,
       retiredCount,
       noTargetCount,
-      newCount: newInYear.length,
-      existingCount: existingBefore.length,
-      totalActive: existingBefore.length + newInYear.length,
+      liveInSelectedYear,
+      newCount: newUseCases.length,
+      existingCount: existingUseCases.length,
+      totalActive: existingUseCases.length + newUseCases.length,
       existingLabel,
       unitCount: unitRanking.length,
       unitRanking,
@@ -227,22 +220,17 @@ export function PlanRpaSummary({
       top3Sum,
       restAfter3,
       restAfter3Sum,
-      top6,
+      highNewCount: highNewUseCases.length,
+      topUseCases,
     };
   }, [projects, selectedYear]);
 
-  const buildUnitHref = (unit: string | null) => {
-    const next = new URLSearchParams(searchParams.toString());
-    next.delete("targetYear");
-    if (unit) next.set("unit", unit);
-    else next.delete("unit");
-    const qs = next.toString();
-    return qs ? `/projects?${qs}` : "/projects";
-  };
+  const buildUnitHref = (unit: string | null) =>
+    unit ? `/projects?unit=${encodeURIComponent(unit)}` : "/projects";
 
   const subtitleText =
     metrics.newCount === 0
-      ? `Belum ada use case dengan Target Go Live tahun ${selectedYear} pada filter aktif.`
+      ? `Belum ada use case dengan Target Go Live tahun ${selectedYear}.`
       : metrics.top3Units.length > 0
         ? `${metrics.newCount} use case masuk target ${selectedYear} — ${metrics.top3Sum} di antaranya dari ${metrics.top3Units.map((u) => u.unit).join(", ")}`
         : `${metrics.newCount} use case masuk target ${selectedYear}.`;
@@ -257,15 +245,15 @@ export function PlanRpaSummary({
             : []),
         ].join(" | ");
 
-  const col3DistSummary =
+  const col3DistItems =
     metrics.unitRanking.length === 0
-      ? "Belum ada use case pada tahun terpilih"
+      ? []
       : [
           ...metrics.top3Units.map((u) => `${u.unit} ${u.count}`),
           ...(metrics.restAfter3Sum > 0
             ? [`Lainnya ${metrics.restAfter3Sum}`]
             : []),
-        ].join(" | ");
+        ];
 
   const dropdownYears = availableYears.includes(selectedYear)
     ? availableYears
@@ -336,6 +324,11 @@ export function PlanRpaSummary({
             {metrics.noTargetCount > 0 && (
               <span className="rounded-md border border-slate-400/30 bg-slate-500/10 px-2 py-1 text-slate-600 dark:text-slate-300">
                 Tanpa Target: {metrics.noTargetCount}
+              </span>
+            )}
+            {metrics.liveInSelectedYear > 0 && (
+              <span className="rounded-md border border-emerald-500/25 bg-emerald-500/[0.06] px-2 py-1 text-emerald-700/90 dark:text-emerald-300/90">
+                Live di {selectedYear}: {metrics.liveInSelectedYear}
               </span>
             )}
           </div>
@@ -493,7 +486,10 @@ export function PlanRpaSummary({
                   Project Owner ({metrics.unitCount} unit)
                 </span>
               </div>
-              <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+              <div
+                title={top2Summary}
+                className="mt-1 truncate font-mono text-[11px] text-muted-foreground"
+              >
                 {top2Summary}
               </div>
             </div>
@@ -520,9 +516,13 @@ export function PlanRpaSummary({
                         <Link
                           key={u.unit}
                           href={buildUnitHref(u.unit)}
+                          title={`${u.unit} (${u.count} use case)`}
                           className="group flex items-center gap-2 text-xs"
                         >
-                          <span className="w-16 shrink-0 truncate font-mono font-semibold text-foreground group-hover:text-[#00A39D]">
+                          <span
+                            title={u.unit}
+                            className="w-16 shrink-0 truncate font-mono font-semibold text-foreground group-hover:text-[#00A39D]"
+                          >
                             {u.unit}
                           </span>
                           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
@@ -546,7 +546,10 @@ export function PlanRpaSummary({
                   <div className="mb-0.5 text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
                     Project Owner Lainnya ({metrics.restAfter3Sum})
                   </div>
-                  <p className="truncate text-[11px] text-muted-foreground">
+                  <p
+                    title={metrics.restAfter3.map((u) => u.unit).join(", ")}
+                    className="truncate text-[11px] text-muted-foreground"
+                  >
                     {metrics.restAfter3.map((u) => u.unit).join(", ")} (
                     <span className="font-mono font-semibold tabular-nums text-foreground">
                       {metrics.restAfter3Sum}
@@ -593,64 +596,76 @@ export function PlanRpaSummary({
               </div>
             </div>
 
-            <div className="truncate rounded-md bg-muted/40 px-2.5 py-1 font-mono text-[10.5px] text-muted-foreground">
-              {col3DistSummary}
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-[10.5px] leading-relaxed text-muted-foreground">
+              {col3DistItems.length === 0 ? (
+                <span>Belum ada use case baru pada tahun terpilih</span>
+              ) : (
+                col3DistItems.map((item, i) => (
+                  <span key={item} className="inline-flex items-center gap-1.5">
+                    {i > 0 && (
+                      <span aria-hidden="true" className="text-muted-foreground/50">
+                        |
+                      </span>
+                    )}
+                    <span>{item}</span>
+                  </span>
+                ))
+              )}
             </div>
 
-            {/* Compact Top 6 Use Case List */}
-            {metrics.top6.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-8 text-center text-xs text-muted-foreground">
-                <span>
-                  Belum ada use case dengan Target Go Live {selectedYear}.
+            {/* Sub-label explaining HIGH-priority scope for the list below */}
+            <div className="border-t pt-2.5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold tracking-wider text-amber-700 uppercase dark:text-amber-300">
+                  {metrics.highNewCount > 6
+                    ? `Prioritas HIGH • Menampilkan 6 dari ${metrics.highNewCount}`
+                    : `Prioritas HIGH (${metrics.highNewCount} use case)`}
                 </span>
-                {availableYears.length > 0 &&
-                  availableYears[0] !== selectedYear && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() => handleYearChange(String(availableYears[0]))}
-                    >
-                      Lihat Tahun {availableYears[0]}
-                    </Button>
-                  )}
               </div>
-            ) : (
-              <ol className="space-y-2 border-t pt-2.5">
-                {metrics.top6.map((uc, idx) => (
-                  <li key={uc.id}>
-                    <Link
-                      href={`/projects/${uc.id}`}
-                      className="group flex items-start gap-2.5 rounded-lg p-1.5 transition hover:bg-muted/50"
-                    >
-                      <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-[10px] font-bold text-muted-foreground group-hover:bg-[#00A39D] group-hover:text-white">
-                        {idx + 1}
-                      </span>
-                      <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-[#00A39D]/12 text-[#00A39D]">
-                        {idx === 0 ? (
-                          <SparklesIcon className="size-3.5" />
-                        ) : (
-                          <LayersIcon className="size-3.5" />
-                        )}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="line-clamp-1 text-xs font-semibold text-foreground group-hover:text-[#00A39D]">
-                          {uc.projectName}
+
+              {/* Compact Top 6 HIGH-Priority Use Case List */}
+              {metrics.topUseCases.length === 0 ? (
+                <div className="flex items-center justify-center rounded-lg border border-dashed px-3 py-7 text-center text-xs text-muted-foreground">
+                  Belum ada use case baru berprioritas HIGH pada target{" "}
+                  {selectedYear}.
+                </div>
+              ) : (
+                <ol className="space-y-2">
+                  {metrics.topUseCases.map((uc, idx) => (
+                    <li key={uc.id}>
+                      <Link
+                        href={`/projects/${uc.id}`}
+                        className="group flex items-start gap-2.5 rounded-lg p-1.5 transition hover:bg-muted/50"
+                      >
+                        <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-[10px] font-bold text-muted-foreground group-hover:bg-[#00A39D] group-hover:text-white">
+                          {idx + 1}
+                        </span>
+                        <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-[#00A39D]/12 text-[#00A39D]">
+                          {idx === 0 ? (
+                            <SparklesIcon className="size-3.5" />
+                          ) : (
+                            <LayersIcon className="size-3.5" />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="line-clamp-1 text-xs font-semibold text-foreground group-hover:text-[#00A39D]">
+                            {uc.projectName}
+                          </div>
+                          <div className="font-mono text-[10px] text-muted-foreground">
+                            {uc.priority} | {uc.businessUnit} | Tahun {selectedYear}
+                          </div>
+                          {uc.description && (
+                            <p className="line-clamp-1 text-[11px] text-muted-foreground/90">
+                              {uc.description}
+                            </p>
+                          )}
                         </div>
-                        <div className="font-mono text-[10px] text-muted-foreground">
-                          {uc.priority} | {uc.businessUnit} | Tahun {selectedYear}
-                        </div>
-                        {uc.description && (
-                          <p className="line-clamp-1 text-[11px] text-muted-foreground/90">
-                            {uc.description}
-                          </p>
-                        )}
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-              </ol>
-            )}
+                      </Link>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
           </div>
         </div>
       </CardContent>

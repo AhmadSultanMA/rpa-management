@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ServerRole } from "@prisma/client";
 import {
@@ -44,7 +43,6 @@ import type {
 } from "@/server/services/queries";
 
 export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
-  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<"utilization" | "schedule">(
     "utilization",
   );
@@ -67,12 +65,8 @@ export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
     [filteredServers],
   );
 
-  const exportQuery = useMemo(() => {
-    const next = new URLSearchParams(searchParams.toString());
-    if (roleFilter !== "ALL") next.set("role", roleFilter);
-    else next.delete("role");
-    return next.toString();
-  }, [searchParams, roleFilter]);
+  const exportQuery =
+    roleFilter !== "ALL" ? `role=${encodeURIComponent(roleFilter)}` : "";
 
   const reportSlug =
     activeTab === "utilization" ? "fleet-utilization" : "fleet-schedule";
@@ -205,7 +199,7 @@ export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
         }
         className="w-full gap-0"
       >
-        <div className="sticky -top-4 z-10 -mx-4 space-y-3 border-b bg-background px-4 pt-4 pb-3 md:-top-6 md:-mx-6 md:px-6 md:pt-6">
+        <div className="sticky -top-4 z-30 -mx-4 -mt-4 space-y-3 border-b bg-background px-4 py-3 md:-top-6 md:-mx-6 md:-mt-6 md:px-6">
           {/* Header & Actions */}
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -410,7 +404,7 @@ export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
                   </th>
                 </tr>
                 <tr className="border-b bg-muted/40 text-[10px] font-semibold">
-                  <th className="sticky left-0 z-10 min-w-56 w-56 border-r bg-muted/95 px-2.5 py-1.5 text-left backdrop-blur-xs">
+                  <th className="sticky left-0 z-[5] min-w-56 w-56 border-r bg-muted/95 px-2.5 py-1.5 text-left backdrop-blur-xs">
                     Task Name
                   </th>
                   <th className="min-w-60 w-60 border-r px-2.5 py-1.5 text-left">
@@ -508,7 +502,7 @@ function ServerScheduleGroupRows({
             key={job.robotId}
             className="border-b align-top hover:bg-muted/20"
           >
-            <td className="sticky left-0 z-10 border-r bg-card px-2.5 py-2">
+            <td className="sticky left-0 z-[5] border-r bg-card px-2.5 py-2">
               <Link
                 href={`/projects/${job.projectId}`}
                 className="font-medium text-foreground hover:text-[#00A39D] hover:underline"

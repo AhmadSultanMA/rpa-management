@@ -7,40 +7,46 @@ export interface GlobalFilters {
   env?: Environment;
   status?: LifecycleStatus;
   unit?: string;
-  goLiveYear?: string; // "YYYY" or "none" (Actual Go Live / Project.goLiveDate only)
+}
+
+/**
+ * Isolated local filters strictly for Manage Usecase (/projects),
+ * Unified Review PDF (/reports/print/usecase-review), and Usecase Excel Export (/api/export/usecase-review).
+ * Ignores legacy/cross-page params such as pic, env, and goLiveYear.
+ */
+export interface UsecaseFilters {
+  q?: string;
+  project?: string; // projectId
+  status?: LifecycleStatus;
+  unit?: string;
+  targetYear?: string; // "YYYY" or "none" (strictly Project.targetGoLiveDate UTC)
+  showRetired?: boolean; // default true; false when showRetired === "0" or "false"
 }
 
 const VALID_ENVS = new Set<string>(Object.values(Environment));
 const VALID_STATUSES = new Set<string>(Object.values(LifecycleStatus));
 
+function firstParam(v: string | string[] | undefined): string | undefined {
+  const val = Array.isArray(v) ? v[0] : v;
+  return val && val !== "ALL" && val.trim() !== "" ? val.trim() : undefined;
+}
+
 export function parseGlobalFilters(
   raw: Record<string, string | string[] | undefined>,
 ): GlobalFilters {
-  const first = (v: string | string[] | undefined): string | undefined => {
-    const val = Array.isArray(v) ? v[0] : v;
-    return val && val !== "ALL" && val.trim() !== "" ? val.trim() : undefined;
-  };
-
-  const envRaw = first(raw.env);
-  const statusRaw = first(raw.status);
-  const goLiveYearRaw = first(raw.goLiveYear);
-  const goLiveYear =
-    goLiveYearRaw &&
-    (goLiveYearRaw.toLowerCase() === "none" || /^\d{4}$/.test(goLiveYearRaw))
-      ? goLiveYearRaw.toLowerCase()
-      : undefined;
+  const envRaw = firstParam(raw.env);
+  const statusRaw = firstParam(raw.status);
 
   return {
-    q: first(raw.q),
-    project: first(raw.project),
-    pic: first(raw.pic),
+    q: firstParam(raw.q),
+    project: firstParam(raw.project),
+    pic: firstParam(raw.pic),
     env: envRaw && VALID_ENVS.has(envRaw) ? (envRaw as Environment) : undefined,
     status:
       statusRaw && VALID_STATUSES.has(statusRaw)
         ? (statusRaw as LifecycleStatus)
         : undefined,
-    unit: first(raw.unit),
-    goLiveYear,
+    unit: firstParam(raw.unit),
   };
 }
 
@@ -52,7 +58,34 @@ export function buildFilterQueryString(filters: GlobalFilters): string {
   if (filters.env) sp.set("env", filters.env);
   if (filters.status) sp.set("status", filters.status);
   if (filters.unit) sp.set("unit", filters.unit);
-  if (filters.goLiveYear) sp.set("goLiveYear", filters.goLiveYear);
   const s = sp.toString();
   return s ? `?${s}` : "";
+}
+
+export function parseUsecaseFilters(
+  raw: Record<string, string | string[] | undefined>,
+): UsecaseFilters {
+  const statusRaw = firstParam(raw.status);
+  const targetYearRaw = firstParam(raw.targetYear);
+  const targetYear =
+    targetYearRaw &&
+    (targetYearRaw.toLowerCase() === "none" || /^\d{4}$/.test(targetYearRaw))
+      ? targetYearRaw.toLowerCase()
+      : undefined;
+
+  const showRetiredRaw = firstParam(raw.showRetired)?.toLowerCase();
+  const showRetired =
+    showRetiredRaw === "0" || showRetiredRaw === "false" ? false : true;
+
+  return {
+    q: firstParam(raw.q) ?? firstParam(raw.search),
+    project: firstParam(raw.project),
+    status:
+      statusRaw && VALID_STATUSES.has(statusRaw)
+        ? (statusRaw as LifecycleStatus)
+        : undefined,
+    unit: firstParam(raw.unit),
+    targetYear,
+    showRetired,
+  };
 }

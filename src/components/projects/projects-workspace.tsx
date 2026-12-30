@@ -7,7 +7,6 @@ import { LifecycleStatus, Priority } from "@prisma/client";
 import {
   AlertTriangleIcon,
   ArrowRightIcon,
-  CalendarIcon,
   DownloadIcon,
   EyeIcon,
   FolderPlusIcon,
@@ -52,6 +51,13 @@ import {
   createProjectAction,
   updateProjectAction,
 } from "@/server/actions/project-actions";
+import {
+  TargetYearStatsDto,
+  UsecaseFilterBar,
+  UsecaseProjectOptionDto,
+} from "./usecase-filter-bar";
+
+export type { TargetYearStatsDto, UsecaseProjectOptionDto };
 
 export interface ProjectPhaseDto {
   id: string;
@@ -129,31 +135,57 @@ export interface PicOptionDto {
   team: string;
 }
 
+const VALID_LIFECYCLE_SET = new Set<string>(Object.keys(LIFECYCLE_META));
+
 export function ProjectsWorkspace({
   projects,
+  projectOptions,
+  unitOptions,
+  targetYearStats,
   pics,
   currentUser,
 }: {
   projects: ProjectRowDto[];
+  projectOptions: UsecaseProjectOptionDto[];
+  unitOptions: string[];
+  targetYearStats: TargetYearStatsDto;
   pics: PicOptionDto[];
   currentUser?: SessionUser | null;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [showRetired, setShowRetired] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [isPending, startTransition] = useTransition();
   const canCreateProject = canCreateOrDeleteProject(currentUser);
 
-  const rawGoLiveYear = searchParams.get("goLiveYear")?.trim() ?? "";
-  const goLiveYear =
-    rawGoLiveYear.toLowerCase() === "none"
+  // Read strictly local /projects query params (ignoring legacy pic, env, goLiveYear)
+  const q =
+    searchParams.get("q")?.trim() ||
+    searchParams.get("search")?.trim() ||
+    "";
+  const projectFilter = searchParams.get("project")?.trim() ?? "";
+  const rawStatus = searchParams.get("status")?.trim() ?? "";
+  const statusFilter = VALID_LIFECYCLE_SET.has(rawStatus)
+    ? (rawStatus as LifecycleStatus)
+    : "";
+  const unitFilter = searchParams.get("unit")?.trim() ?? "";
+  const rawTargetYear = searchParams.get("targetYear")?.trim() ?? "";
+  const targetYear =
+    rawTargetYear.toLowerCase() === "none"
       ? "none"
-      : /^\d{4}$/.test(rawGoLiveYear)
-        ? rawGoLiveYear
+      : /^\d{4}$/.test(rawTargetYear)
+        ? rawTargetYear
         : "";
+  const rawShowRetired =
+    searchParams.get("showRetired")?.trim().toLowerCase() ?? "";
+  const showRetired = !(rawShowRetired === "0" || rawShowRetired === "false");
+
+  const hasActiveLocalFilter = Boolean(
+    q || projectFilter || statusFilter || unitFilter || targetYear,
+  );
+  const hasAnyFilterOrRetiredHidden = hasActiveLocalFilter || !showRetired;
 
   const sortedPics = useMemo(() => {
     const coreSet = new Set<string>(CORE_ASP_PICS);
@@ -204,59 +236,66 @@ export function ProjectsWorkspace({
     Array<{ folderName: string; folderUrl: string }>
   >([]);
 
-  // Base list after Show Retired (used to compute dynamic Actual Go Live year options & counts)
-  const baseProjects = useMemo(
-    () =>
-      showRetired
-        ? projects
-        : projects.filter((p) => p.lifecycleStatus !== "RETIRED"),
-    [projects, showRetired],
-  );
+  const buildCleanLocalParams = (
+    overrides: Partial<{
+      q: string;
+      project: string;
+      status: string;
+      unit: string;
+      targetYear: string;
+      showRetired: boolean;
+    }> = {},
+  ) => {
+    const nextQ = overrides.q !== undefined ? overrides.q.trim() : q;
+    const nextProject =
+      overrides.project !== undefined ? overrides.project : projectFilter;
+    const nextStatus =
+      overrides.status !== undefined ? overrides.status : statusFilter;
+    const nextUnit = overrides.unit !== undefined ? overrides.unit : unitFilter;
+    const nextTargetYear =
+      overrides.targetYear !== undefined ? overrides.targetYear : targetYear;
+    const nextShowRetired =
+      overrides.showRetired !== undefined ? overrides.showRetired : showRetired;
 
-  // Extract unique UTC YYYY years strictly from Project.goLiveDate (no fallback to targetGoLiveDate)
-  const { goLiveYearOptions, notGoLiveCount } = useMemo(() => {
-    const counts = new Map<string, number>();
-    let nullCount = 0;
-    for (const p of baseProjects) {
-      if (!p.goLiveDate) {
-        nullCount++;
-        continue;
-      }
-      const year = p.goLiveDate.slice(0, 4);
-      if (/^\d{4}$/.test(year)) {
-        counts.set(year, (counts.get(year) ?? 0) + 1);
-      } else {
-        nullCount++;
-      }
+    const sp = new URLSearchParams();
+    if (nextQ) sp.set("q", nextQ);
+    if (nextProject && nextProject !== "ALL") sp.set("project", nextProject);
+    if (nextStatus && nextStatus !== "ALL") sp.set("status", nextStatus);
+    if (nextUnit && nextUnit !== "ALL") sp.set("unit", nextUnit);
+    if (nextTargetYear && nextTargetYear !== "ALL") {
+      sp.set("targetYear", nextTargetYear);
     }
-    const sorted = Array.from(counts.entries())
-      .sort((a, b) => Number(b[0]) - Number(a[0]))
-      .map(([year, count]) => ({ year, count }));
-    return { goLiveYearOptions: sorted, notGoLiveCount: nullCount };
-  }, [baseProjects]);
+    if (!nextShowRetired) sp.set("showRetired", "0");
+    return sp;
+  };
 
-  const visibleProjects = useMemo(() => {
-    if (!goLiveYear) return baseProjects;
-    if (goLiveYear === "none") {
-      return baseProjects.filter((p) => !p.goLiveDate);
-    }
-    return baseProjects.filter(
-      (p) => p.goLiveDate !== null && p.goLiveDate.startsWith(`${goLiveYear}-`),
-    );
-  }, [baseProjects, goLiveYear]);
-
-  const handleGoLiveYearChange = (value: string) => {
-    const next = new URLSearchParams(searchParams.toString());
-    if (!value) {
-      next.delete("goLiveYear");
-    } else {
-      next.set("goLiveYear", value);
-    }
-    // Clear checklist selection so unified preview/export only acts on rows in new filter
+  const applyLocalFilterChange = (
+    overrides: Partial<{
+      q: string;
+      project: string;
+      status: string;
+      unit: string;
+      targetYear: string;
+      showRetired: boolean;
+    }>,
+  ) => {
+    // Clear checklist selection when filter changes so preview/export never includes hidden rows
     setSelectedIds(new Set());
-    const qs = next.toString();
+    const qs = buildCleanLocalParams(overrides).toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
+
+  const resetAllLocalFilters = (includeShowRetired = false) => {
+    setSelectedIds(new Set());
+    const sp = new URLSearchParams();
+    if (!includeShowRetired && !showRetired) {
+      sp.set("showRetired", "0");
+    }
+    const qs = sp.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
+
+  const visibleProjects = projects;
 
   const visibleSelectedIds = useMemo(
     () =>
@@ -270,22 +309,10 @@ export function ProjectsWorkspace({
     visibleSelectedIds.length === visibleProjects.length;
 
   const buildReviewQuery = (overrideIds?: string[]) => {
-    const next = new URLSearchParams(searchParams.toString());
-    if (goLiveYear) {
-      next.set("goLiveYear", goLiveYear);
-    } else {
-      next.delete("goLiveYear");
-    }
-    if (!showRetired) {
-      next.set("showRetired", "0");
-    } else {
-      next.delete("showRetired");
-    }
+    const next = buildCleanLocalParams();
     const idsToUse = overrideIds ?? visibleSelectedIds;
     if (idsToUse.length > 0) {
       next.set("ids", idsToUse.join(","));
-    } else {
-      next.delete("ids");
     }
     return next.toString();
   };
@@ -420,83 +447,76 @@ export function ProjectsWorkspace({
 
   return (
     <div className="space-y-4">
-      <div className="sticky -top-4 z-10 -mx-4 -mt-4 space-y-2.5 border-b bg-background px-4 py-3 md:-top-6 md:-mx-6 md:-mt-6 md:px-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Manage Usecase</h1>
-          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            <span className="font-mono font-medium tabular-nums">
-              {visibleProjects.length}
-            </span>{" "}
-            usecases
-            {visibleSelectedIds.length > 0 && (
-              <span>
-                {" "}
-                •{" "}
-                <strong className="font-mono text-[#00A39D]">
-                  {visibleSelectedIds.length} terpilih
-                </strong>
-              </span>
-            )}{" "}
-            • Centang untuk preview/ekspor terpadu atau klik nama usecase untuk detail (1 Usecase — 1 PIC — Banyak Task)
-          </p>
-        </div>
+      {/* Sticky Top Block: Row 1 = UsecaseFilterBar (flush below TopNavbar) + Row 2 = Title & Action Toolbar */}
+      <div className="sticky -top-4 z-20 -mx-4 -mt-4 bg-background md:-top-6 md:-mx-6 md:-mt-6">
+        <UsecaseFilterBar
+          q={q}
+          projectFilter={projectFilter}
+          statusFilter={statusFilter}
+          unitFilter={unitFilter}
+          targetYear={targetYear}
+          projectOptions={projectOptions}
+          unitOptions={unitOptions}
+          targetYearStats={targetYearStats}
+          hasActiveFilter={hasActiveLocalFilter}
+          onFilterChange={applyLocalFilterChange}
+          onReset={() => resetAllLocalFilters(false)}
+        />
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href={reviewHref}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#00A39D]/40 bg-[#00A39D]/10 px-3 text-xs font-medium text-[#006D68] hover:bg-[#00A39D]/20 dark:text-[#5eead4]"
-          >
-            <EyeIcon className="size-3.5" />
-            {visibleSelectedIds.length > 0
-              ? `Preview Terpadu (${visibleSelectedIds.length})`
-              : `Preview Semua (${visibleProjects.length})`}
-          </Link>
-          <a
-            href={exportExcelHref}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-3 text-xs font-medium hover:bg-muted"
-          >
-            <DownloadIcon className="size-3.5" />
-            {visibleSelectedIds.length > 0
-              ? `Export Excel (${visibleSelectedIds.length})`
-              : "Export Excel (Filter)"}
-          </a>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={showRetired}
-              onChange={(e) => setShowRetired(e.target.checked)}
-              className="rounded"
-            />
-            Show Retired
-          </label>
+        {/* 2. Page Title & Action Toolbar */}
+        <div className="space-y-2.5 border-b bg-background px-4 py-3 md:px-6">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Manage Usecase</h1>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+              <span className="font-mono font-medium tabular-nums">
+                {visibleProjects.length}
+              </span>{" "}
+              usecases
+              {visibleSelectedIds.length > 0 && (
+                <span>
+                  {" "}
+                  •{" "}
+                  <strong className="font-mono text-[#00A39D]">
+                    {visibleSelectedIds.length} terpilih
+                  </strong>
+                </span>
+              )}{" "}
+              • Centang untuk preview/ekspor terpadu atau klik nama usecase untuk detail (1 Usecase — 1 PIC — Banyak Task)
+            </p>
+          </div>
 
-          <div className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-2.5 text-xs">
-            <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="hidden text-muted-foreground sm:inline">
-              Go Live:
-            </span>
-            <select
-              aria-label="Filter by Actual Go Live year"
-              value={goLiveYear}
-              onChange={(e) => handleGoLiveYearChange(e.target.value)}
-              className="bg-transparent text-xs font-medium text-foreground outline-none"
-            >
-              <option value="">All Years ({baseProjects.length})</option>
-              {goLiveYearOptions.map((opt) => (
-                <option key={opt.year} value={opt.year}>
-                  {opt.year} ({opt.count})
-                </option>
-              ))}
-              {goLiveYear &&
-                goLiveYear !== "none" &&
-                !goLiveYearOptions.some((o) => o.year === goLiveYear) && (
-                  <option value={goLiveYear}>{goLiveYear} (0)</option>
-                )}
-              <option value="none">Belum Go Live ({notGoLiveCount})</option>
-            </select>
-          </div>
-          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={reviewHref}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#00A39D]/40 bg-[#00A39D]/10 px-3 text-xs font-medium text-[#006D68] hover:bg-[#00A39D]/20 dark:text-[#5eead4]"
+              >
+                <EyeIcon className="size-3.5" />
+                {visibleSelectedIds.length > 0
+                  ? `Preview Terpadu (${visibleSelectedIds.length})`
+                  : `Preview Semua (${visibleProjects.length})`}
+              </Link>
+              <a
+                href={exportExcelHref}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-3 text-xs font-medium hover:bg-muted"
+              >
+                <DownloadIcon className="size-3.5" />
+                {visibleSelectedIds.length > 0
+                  ? `Export Excel (${visibleSelectedIds.length})`
+                  : "Export Excel (Filter)"}
+              </a>
+              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={showRetired}
+                  onChange={(e) =>
+                    applyLocalFilterChange({ showRetired: e.target.checked })
+                  }
+                  className="rounded accent-[#00A39D]"
+                />
+                Show Retired
+              </label>
+            </div>
 
           {canCreateProject && (
           <div className="ml-auto shrink-0">
@@ -1011,6 +1031,7 @@ export function ProjectsWorkspace({
           </Dialog>
           </div>
           )}
+          </div>
         </div>
       </div>
 
@@ -1045,14 +1066,14 @@ export function ProjectsWorkspace({
                 >
                   <div className="flex flex-col items-center justify-center gap-2">
                     <span>No usecases match active filters.</span>
-                    {goLiveYear && (
+                    {hasAnyFilterOrRetiredHidden && (
                       <Button
                         type="button"
                         size="xs"
                         variant="outline"
-                        onClick={() => handleGoLiveYearChange("")}
+                        onClick={() => resetAllLocalFilters(true)}
                       >
-                        Reset Filter Tahun Go Live
+                        Reset Filter
                       </Button>
                     )}
                   </div>

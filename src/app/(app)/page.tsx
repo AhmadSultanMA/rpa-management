@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
 import {
-  AlertTriangleIcon,
   ArrowRightIcon,
   BotIcon,
   CalendarClockIcon,
@@ -25,19 +24,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { parseGlobalFilters } from "@/lib/filters";
 import { enforceRouteAccess } from "@/lib/rbac-server";
 import { getDashboardData } from "@/server/services/queries";
 
-async function DashboardContent({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+async function DashboardContent() {
   await connection();
   await enforceRouteAccess("/");
-  const filters = parseGlobalFilters(await searchParams);
-  const data = await getDashboardData(filters);
+  const data = await getDashboardData();
   const { kpis } = data;
 
   return (
@@ -50,15 +43,6 @@ async function DashboardContent({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {kpis.unregisteredProjects > 0 && (
-            <Link
-              href="/projects"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
-            >
-              <AlertTriangleIcon className="size-3.5" />
-              {kpis.unregisteredProjects} Unregistered Projects
-            </Link>
-          )}
           {/* <Link
             href="/reports/print/weekly-digest"
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-2.5 text-xs font-medium hover:bg-muted"
@@ -386,11 +370,7 @@ async function DashboardContent({
   );
 }
 
-export default function DashboardPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default function DashboardPage() {
   return (
     <Suspense
       fallback={
@@ -399,7 +379,7 @@ export default function DashboardPage({
         </div>
       }
     >
-      <DashboardContent searchParams={searchParams} />
+      <DashboardContent />
     </Suspense>
   );
 }

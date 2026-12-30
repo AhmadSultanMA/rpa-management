@@ -115,7 +115,7 @@ export function SyncWorkspace({
 
   return (
     <div className="space-y-4">
-      <div className="sticky -top-4 z-10 -mx-4 border-b bg-background px-4 pt-4 pb-3 md:-top-6 md:-mx-6 md:px-6 md:pt-6">
+      <div className="sticky -top-4 z-10 -mx-4 -mt-4 border-b bg-background px-4 py-3 md:-top-6 md:-mx-6 md:-mt-6 md:px-6">
         <h1 className="text-2xl font-bold tracking-tight">
           Excel Sync, Reporting Export &amp; Audit Trail
         </h1>

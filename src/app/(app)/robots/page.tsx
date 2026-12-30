@@ -4,20 +4,14 @@ import {
   RobotRowDto,
   RobotsWorkspace,
 } from "@/components/robots/robots-workspace";
-import { parseGlobalFilters } from "@/lib/filters";
 import { enforceRouteAccess } from "@/lib/rbac-server";
 import { evaluateLicenseExpiry } from "@/server/domain/capacity-guard/license";
 import { todayUtc } from "@/server/excel/normalize/dates";
 import { getRobotsData } from "@/server/services/queries";
 
-async function RobotsContent({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+async function RobotsContent() {
   await connection();
   await enforceRouteAccess("/robots");
-  const filters = parseGlobalFilters(await searchParams);
   const today = todayUtc();
   const {
     robots,
@@ -27,7 +21,7 @@ async function RobotsContent({
     fleetTimelines,
     liveCollisions,
     whatIfCollisions,
-  } = await getRobotsData(filters);
+  } = await getRobotsData({});
 
   // Lookup first placed FIFO block per jobId for table visibility
   const fifoSummaryByJobId = new Map<
@@ -116,11 +110,7 @@ async function RobotsContent({
   );
 }
 
-export default function RobotsPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default function RobotsPage() {
   return (
     <Suspense
       fallback={
@@ -129,7 +119,7 @@ export default function RobotsPage({
         </div>
       }
     >
-      <RobotsContent searchParams={searchParams} />
+      <RobotsContent />
     </Suspense>
   );
 }

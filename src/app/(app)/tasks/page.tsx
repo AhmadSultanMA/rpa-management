@@ -4,20 +4,14 @@ import {
   TaskRowDto,
   TasksWorkspace,
 } from "@/components/tasks/tasks-workspace";
-import { parseGlobalFilters } from "@/lib/filters";
 import { enforceRouteAccess } from "@/lib/rbac-server";
 import { toIsoDate } from "@/server/excel/normalize/dates";
 import { getTasksData } from "@/server/services/queries";
 
-async function TasksContent({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+async function TasksContent() {
   await connection();
   await enforceRouteAccess("/tasks");
-  const filters = parseGlobalFilters(await searchParams);
-  const { tasks, projects } = await getTasksData(filters);
+  const { tasks, projects } = await getTasksData({});
 
   const rows: TaskRowDto[] = tasks.map((t) => ({
     id: t.id,
@@ -55,11 +49,7 @@ async function TasksContent({
   );
 }
 
-export default function TasksPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default function TasksPage() {
   return (
     <Suspense
       fallback={
@@ -68,7 +58,7 @@ export default function TasksPage({
         </div>
       }
     >
-      <TasksContent searchParams={searchParams} />
+      <TasksContent />
     </Suspense>
   );
 }

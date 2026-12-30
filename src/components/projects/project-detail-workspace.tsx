@@ -425,198 +425,196 @@ export function ProjectDetailWorkspace({
   };
 
   return (
-    <div className="space-y-5">
-      <Tabs defaultValue="workspace" className="w-full gap-0">
-        {/* Sticky Breadcrumb + Header Controls + Main Tabs */}
-        <div className="sticky -top-4 z-10 -mx-4 space-y-3 border-b bg-background px-4 pt-4 pb-3 md:-top-6 md:-mx-6 md:px-6 md:pt-6">
-          <div className="space-y-3 rounded-xl border bg-card p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Link
-            href="/projects"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary"
-          >
-            <ArrowLeftIcon className="size-3.5" />
-            Back to Manage Usecase
-          </Link>
+    <div className="-mt-1 space-y-2.5 md:-mt-3">
+      <Tabs defaultValue="workspace" className="w-full gap-2.5">
+        {/* Project Header Card (scrolls naturally with main content) */}
+        <div className="space-y-2 rounded-xl border bg-card px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Link
+              href="/projects"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary"
+            >
+              <ArrowLeftIcon className="size-3.5" />
+              Back to Manage Usecase
+            </Link>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {!canEdit && (
-              <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                Read-Only — PIC: {project.leadPicName ?? "Unassigned"}
-              </span>
-            )}
-            {canEdit && project.isUnregistered && (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={isPending}
-                onClick={() => patchProject({ isUnregistered: false })}
-              >
-                <CheckCircle2Icon className="size-3 text-teal-600" />
-                Confirm in Master RPA
-              </Button>
-            )}
-            {canEdit && project.recommendedStatus === "LIVE" && (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={isPending}
-                onClick={() => patchProject({ lifecycleStatus: "LIVE" })}
-              >
-                <SparklesIcon className="size-3 text-teal-600" />
-                Promote to Live
-              </Button>
-            )}
-            {canDelete && (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={isPending}
-                onClick={() => setDeleteOpen(true)}
-              >
-                <Trash2Icon className="size-3 text-rose-500" />
-                Delete Project
-              </Button>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs font-semibold">
-                {project.projectCode}
-              </span>
-              <LifecycleBadge status={project.lifecycleStatus} />
-              <PriorityBadge priority={project.priority} />
-              {project.businessUnit && (
-                <span className="rounded bg-muted/70 px-2 py-0.5 text-[11px] font-medium">
-                  {project.businessUnit}
+              {!canEdit && (
+                <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                  Read-Only — PIC: {project.leadPicName ?? "Unassigned"}
                 </span>
               )}
-              {isDevelopedByIdg(project.picIdgName) && (
-                <span className="inline-flex items-center rounded-md border border-slate-300/80 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
-                  {IDG_LABEL}
-                </span>
+              {canEdit && project.isUnregistered && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={isPending}
+                  onClick={() => patchProject({ isUnregistered: false })}
+                >
+                  <CheckCircle2Icon className="size-3 text-teal-600" />
+                  Confirm in Master RPA
+                </Button>
+              )}
+              {canEdit && project.recommendedStatus === "LIVE" && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={isPending}
+                  onClick={() => patchProject({ lifecycleStatus: "LIVE" })}
+                >
+                  <SparklesIcon className="size-3 text-teal-600" />
+                  Promote to Live
+                </Button>
+              )}
+              {canDelete && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={isPending}
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2Icon className="size-3 text-rose-500" />
+                  Delete Project
+                </Button>
               )}
             </div>
-            <h1 className="text-2xl font-bold tracking-tight">
-              {project.projectName}
-            </h1>
-            <p className="text-xs text-muted-foreground">
-              Rule: <strong>1 Project — 1 PIC — Many Tasks</strong> • Overall Weighted Progress:{" "}
-              <span className="font-mono font-semibold tabular-nums text-foreground">
-                {project.overallProgress}%
-              </span>
-            </p>
           </div>
 
-          {/* Primary Controls: Single Project PIC, Status, Priority, Target Go-Live */}
-          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-            <div>
-              <label className="mb-1 block font-medium text-muted-foreground">
-                Project PIC (Single Owner)
-              </label>
-              <select
-                aria-label="Project PIC"
-                value={project.leadPicId ?? ""}
-                disabled={!canChangePic || isPending}
-                onChange={(e) =>
-                  patchProject({ leadPicId: e.target.value || null })
-                }
-                className="h-8 w-full rounded-lg border bg-background px-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <option value="">Unassigned</option>
-                {sortedPics.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.fullName} ({p.team})
-                  </option>
-                ))}
-              </select>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs font-semibold">
+                  {project.projectCode}
+                </span>
+                <LifecycleBadge status={project.lifecycleStatus} />
+                <PriorityBadge priority={project.priority} />
+                {project.businessUnit && (
+                  <span className="rounded bg-muted/70 px-2 py-0.5 text-[11px] font-medium">
+                    {project.businessUnit}
+                  </span>
+                )}
+                {isDevelopedByIdg(project.picIdgName) && (
+                  <span className="inline-flex items-center rounded-md border border-slate-300/80 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+                    {IDG_LABEL}
+                  </span>
+                )}
+              </div>
+              <h1 className="text-xl leading-tight font-bold tracking-tight md:text-2xl">
+                {project.projectName}
+              </h1>
+              <p className="text-xs leading-snug text-muted-foreground">
+                Rule: <strong>1 Project — 1 PIC — Many Tasks</strong> • Overall Weighted Progress:{" "}
+                <span className="font-mono font-semibold tabular-nums text-foreground">
+                  {project.overallProgress}%
+                </span>
+              </p>
             </div>
-            <div>
-              <label className="mb-1 block font-medium text-muted-foreground">
-                Lifecycle Status
-              </label>
-              <select
-                aria-label="Lifecycle Status"
-                value={project.lifecycleStatus}
-                disabled={!canEdit || isPending}
-                onChange={(e) =>
-                  patchProject({
-                    lifecycleStatus: e.target.value as LifecycleStatus,
-                  })
-                }
-                className="h-8 w-full rounded-lg border bg-background px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {(Object.keys(LIFECYCLE_META) as LifecycleStatus[]).map((st) => (
-                  <option key={st} value={st}>
-                    {LIFECYCLE_META[st].label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block font-medium text-muted-foreground">
-                Priority
-              </label>
-              <select
-                aria-label="Priority"
-                value={project.priority}
-                disabled={!canEdit || isPending}
-                onChange={(e) =>
-                  patchProject({ priority: e.target.value as Priority })
-                }
-                className="h-8 w-full rounded-lg border bg-background px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {(Object.keys(PRIORITY_META) as Priority[]).map((pr) => (
-                  <option key={pr} value={pr}>
-                    {PRIORITY_META[pr].label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block font-medium text-muted-foreground">
-                Target Go-Live
-              </label>
-              <Input
-                type="date"
-                defaultValue={project.targetGoLiveDate ?? ""}
-                key={`golive-${project.id}-${project.targetGoLiveDate}`}
-                disabled={!canEdit || isPending}
-                onBlur={(e) => {
-                  if (!canEdit) return;
-                  const next = e.target.value || null;
-                  if (next !== project.targetGoLiveDate) {
-                    patchProject({ targetGoLiveDate: next });
+
+            {/* Primary Controls: Single Project PIC, Status, Priority, Target Go-Live */}
+            <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+              <div className="flex flex-col gap-1">
+                <label className="block font-medium text-muted-foreground">
+                  Project PIC (Single Owner)
+                </label>
+                <select
+                  aria-label="Project PIC"
+                  value={project.leadPicId ?? ""}
+                  disabled={!canChangePic || isPending}
+                  onChange={(e) =>
+                    patchProject({ leadPicId: e.target.value || null })
                   }
-                }}
-                className="h-8 font-mono text-xs"
-              />
+                  className="h-8 w-full rounded-lg border bg-background px-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <option value="">Unassigned</option>
+                  {sortedPics.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.fullName} ({p.team})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="block font-medium text-muted-foreground">
+                  Lifecycle Status
+                </label>
+                <select
+                  aria-label="Lifecycle Status"
+                  value={project.lifecycleStatus}
+                  disabled={!canEdit || isPending}
+                  onChange={(e) =>
+                    patchProject({
+                      lifecycleStatus: e.target.value as LifecycleStatus,
+                    })
+                  }
+                  className="h-8 w-full rounded-lg border bg-background px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {(Object.keys(LIFECYCLE_META) as LifecycleStatus[]).map((st) => (
+                    <option key={st} value={st}>
+                      {LIFECYCLE_META[st].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="block font-medium text-muted-foreground">
+                  Priority
+                </label>
+                <select
+                  aria-label="Priority"
+                  value={project.priority}
+                  disabled={!canEdit || isPending}
+                  onChange={(e) =>
+                    patchProject({ priority: e.target.value as Priority })
+                  }
+                  className="h-8 w-full rounded-lg border bg-background px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {(Object.keys(PRIORITY_META) as Priority[]).map((pr) => (
+                    <option key={pr} value={pr}>
+                      {PRIORITY_META[pr].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="block font-medium text-muted-foreground">
+                  Target Go-Live
+                </label>
+                <Input
+                  type="date"
+                  defaultValue={project.targetGoLiveDate ?? ""}
+                  key={`golive-${project.id}-${project.targetGoLiveDate}`}
+                  disabled={!canEdit || isPending}
+                  onBlur={(e) => {
+                    if (!canEdit) return;
+                    const next = e.target.value || null;
+                    if (next !== project.targetGoLiveDate) {
+                      patchProject({ targetGoLiveDate: next });
+                    }
+                  }}
+                  className="h-8 font-mono text-xs"
+                />
+              </div>
             </div>
           </div>
         </div>
-          </div>
 
-          <TabsList>
-            <TabsTrigger value="workspace">
-              <CheckSquareIcon className="size-3.5" />
-              PIC Workspace ({project.tasks.length})
-            </TabsTrigger>
-            <TabsTrigger value="timeline">
-              <CalendarRangeIcon className="size-3.5" />
-              PIC Timeline
-            </TabsTrigger>
-            <TabsTrigger value="overview">
-              <InfoIcon className="size-3.5" />
-              Overview &amp; Bots ({project.robots.length})
-            </TabsTrigger>
-          </TabsList>
-        </div>
+        <TabsList>
+          <TabsTrigger value="workspace">
+            <CheckSquareIcon className="size-3.5" />
+            PIC Workspace ({project.tasks.length})
+          </TabsTrigger>
+          <TabsTrigger value="timeline">
+            <CalendarRangeIcon className="size-3.5" />
+            PIC Timeline
+          </TabsTrigger>
+          <TabsTrigger value="overview">
+            <InfoIcon className="size-3.5" />
+            Overview &amp; Bots ({project.robots.length})
+          </TabsTrigger>
+        </TabsList>
 
         {/* TAB 1: PIC WORKSPACE (1 Project - 1 PIC - Many Tasks, NO Slider) */}
-        <TabsContent value="workspace" className="space-y-4 pt-4">
+        <TabsContent value="workspace" className="space-y-3 pt-0">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-500/30 bg-teal-500/5 px-3 py-2 text-xs">
             <div className="flex items-center gap-2">
               <UserCheckIcon className="size-4 text-teal-600 dark:text-teal-400" />
@@ -866,7 +864,7 @@ export function ProjectDetailWorkspace({
         </TabsContent>
 
         {/* TAB 2: PIC TIMELINE (Auto-Synced Gantt + SDLC Phase Spans) */}
-        <TabsContent value="timeline" className="space-y-4 pt-3">
+        <TabsContent value="timeline" className="space-y-3 pt-0">
           {timelineData.lanes.length > 0 ? (
             <TimelineWorkspace
               rangeStart={timelineData.rangeStart}
@@ -1011,7 +1009,7 @@ export function ProjectDetailWorkspace({
         </TabsContent>
 
         {/* TAB 3: OVERVIEW (ALL USER-EDITABLE FIELDS + MULTI-REFERENCES) & LINKED BOTS */}
-        <TabsContent value="overview" className="space-y-4 pt-3">
+        <TabsContent value="overview" className="space-y-3 pt-0">
           <form
             id="project-overview-form"
             onSubmit={(e) => {

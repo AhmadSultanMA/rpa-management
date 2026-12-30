@@ -35,42 +35,36 @@ export const NAV_ITEMS = [
     label: "Executive Dashboard",
     shortLabel: "Dashboard",
     icon: LayoutDashboardIcon,
-    preserveFilters: true,
   },
   {
     href: "/projects",
     label: "Manage Usecase",
     shortLabel: "Manage RPA",
     icon: FolderKanbanIcon,
-    preserveFilters: true,
   },
   {
     href: "/infrastructure",
     label: "Manage Robots",
     shortLabel: "IP RPA & SFTP",
     icon: ServerIcon,
-    preserveFilters: true,
   },
   {
     href: "/reports",
     label: "Reports",
     shortLabel: "Reports",
     icon: BarChart3Icon,
-    preserveFilters: true,
   },
   {
     href: "/sync",
     label: "Excel Import / Sync",
     shortLabel: "Sync & Audit",
     icon: RefreshCwIcon,
-    preserveFilters: false,
   },
   {
     href: "/settings",
     label: "Governance Settings",
     shortLabel: "Settings",
     icon: SettingsIcon,
-    preserveFilters: false,
   },
 ] as const;
 
@@ -83,37 +77,28 @@ function resolveInfraActiveTab(rawTab: string | null): InfraTabKey {
   return "servers";
 }
 
-function buildInfraTabHref(
-  tab: InfraTabKey,
-  searchParams: URLSearchParams,
-): string {
-  const next = new URLSearchParams(searchParams.toString());
-  next.set("tab", tab);
-  return `/infrastructure?${next.toString()}`;
+function buildInfraTabHref(tab: InfraTabKey): string {
+  return `/infrastructure?tab=${tab}`;
 }
 
 function SidebarNavItem({
   item,
   active,
-  qs,
   pendingConflicts,
   collapsed,
   onNavigate,
 }: {
   item: NavItem;
   active: boolean;
-  qs: string;
   pendingConflicts: number;
   collapsed: boolean;
   onNavigate?: () => void;
 }) {
   const Icon = item.icon;
-  const targetHref =
-    item.preserveFilters && qs ? `${item.href}?${qs}` : item.href;
 
   return (
     <Link
-      href={targetHref}
+      href={item.href}
       onClick={onNavigate}
       title={collapsed ? item.label : undefined}
       aria-label={item.label}
@@ -164,14 +149,12 @@ function ManageRobotsNavGroup({
   item,
   isOnInfra,
   activeTab,
-  searchParams,
   collapsed,
   onNavigate,
 }: {
   item: NavItem;
   isOnInfra: boolean;
   activeTab: InfraTabKey;
-  searchParams: URLSearchParams;
   collapsed: boolean;
   onNavigate?: () => void;
 }) {
@@ -248,7 +231,7 @@ function ManageRobotsNavGroup({
     setFlyoutOpen(true);
   };
 
-  const defaultInfraHref = buildInfraTabHref("servers", searchParams);
+  const defaultInfraHref = buildInfraTabHref("servers");
 
   // ── Collapsed Mode: Icon + Fixed Portal Flyout Popover ──
   if (collapsed) {
@@ -301,7 +284,7 @@ function ManageRobotsNavGroup({
                   return (
                     <Link
                       key={sub.tab}
-                      href={buildInfraTabHref(sub.tab, searchParams)}
+                      href={buildInfraTabHref(sub.tab)}
                       onClick={() => {
                         setFlyoutOpen(false);
                         onNavigate?.();
@@ -379,7 +362,7 @@ function ManageRobotsNavGroup({
             return (
               <Link
                 key={sub.tab}
-                href={buildInfraTabHref(sub.tab, searchParams)}
+                href={buildInfraTabHref(sub.tab)}
                 onClick={onNavigate}
                 className={cn(
                   "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] leading-snug transition-colors",
@@ -412,7 +395,6 @@ export function SidebarNav({
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const qs = searchParams.toString();
   const allowedHrefs = getAllowedNavHrefs(userRole);
   const visibleItems = NAV_ITEMS.filter((item) => allowedHrefs.has(item.href));
 
@@ -440,7 +422,6 @@ export function SidebarNav({
           <SidebarNavItem
             item={pinnedDashboard}
             active={isItemActive(pinnedDashboard.href)}
-            qs={qs}
             pendingConflicts={pendingConflicts}
             collapsed={collapsed}
             onNavigate={onNavigate}
@@ -460,7 +441,6 @@ export function SidebarNav({
               item={item}
               isOnInfra={isOnInfra}
               activeTab={activeInfraTab}
-              searchParams={searchParams}
               collapsed={collapsed}
               onNavigate={onNavigate}
             />
@@ -469,7 +449,6 @@ export function SidebarNav({
               key={item.href}
               item={item}
               active={isItemActive(item.href)}
-              qs={qs}
               pendingConflicts={pendingConflicts}
               collapsed={collapsed}
               onNavigate={onNavigate}

@@ -89,7 +89,7 @@ export function SettingsWorkspace({
   return (
     <div className="space-y-4">
       <Tabs defaultValue="pics" className="w-full gap-0">
-        <div className="sticky -top-4 z-10 -mx-4 space-y-3 border-b bg-background px-4 pt-4 pb-3 md:-top-6 md:-mx-6 md:px-6 md:pt-6">
+        <div className="sticky -top-4 z-10 -mx-4 -mt-4 space-y-2.5 border-b bg-background px-4 py-3 md:-top-6 md:-mx-6 md:-mt-6 md:px-6">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">
               PIC Directory, Governance &amp; Alias Dictionaries
@@ -108,7 +108,7 @@ export function SettingsWorkspace({
           </TabsList>
         </div>
 
-        <TabsContent value="pics" className="pt-4">
+        <TabsContent value="pics" className="pt-3">
           <PicDirectory pics={picDirectoryItems} />
         </TabsContent>
 

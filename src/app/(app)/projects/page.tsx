@@ -5,9 +5,9 @@ import {
   ProjectsWorkspace,
 } from "@/components/projects/projects-workspace";
 import { getCurrentUser } from "@/lib/auth";
-import { parseGlobalFilters } from "@/lib/filters";
+import { parseUsecaseFilters } from "@/lib/filters";
 import { toIsoDate } from "@/server/excel/normalize/dates";
-import { getProjectsData } from "@/server/services/queries";
+import { getUsecaseDirectoryData } from "@/server/services/queries";
 
 async function ProjectsContent({
   searchParams,
@@ -15,12 +15,11 @@ async function ProjectsContent({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await connection();
-  const filters = parseGlobalFilters(await searchParams);
-  const [{ projects, pics }, currentUser] = await Promise.all([
-    // Omit goLiveYear here so the toolbar dropdown lists all dynamic years under active Cross-Filter
-    getProjectsData({ ...filters, goLiveYear: undefined }),
-    getCurrentUser(),
-  ]);
+  const filters = parseUsecaseFilters(await searchParams);
+  const [
+    { projects, projectOptions, unitOptions, targetYearStats, pics },
+    currentUser,
+  ] = await Promise.all([getUsecaseDirectoryData(filters), getCurrentUser()]);
 
   const rows: ProjectRowDto[] = projects.map((p) => ({
     id: p.id,
@@ -89,6 +88,9 @@ async function ProjectsContent({
   return (
     <ProjectsWorkspace
       projects={rows}
+      projectOptions={projectOptions}
+      unitOptions={unitOptions}
+      targetYearStats={targetYearStats}
       currentUser={currentUser}
       pics={pics.map((p) => ({
         id: p.id,

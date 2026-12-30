@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { parseGlobalFilters } from "@/lib/filters";
+import { parseUsecaseFilters } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
 import { isRouteAllowedForRole } from "@/lib/rbac";
 import { todayUtc, toIsoDate } from "@/server/excel/normalize/dates";
@@ -92,12 +92,11 @@ export async function GET(
     for (const [k, v] of url.searchParams.entries()) {
       rawParams[k] = v;
     }
-    const filters = parseGlobalFilters(rawParams);
-    const excludeRetired = url.searchParams.get("showRetired") === "0";
+    const filters = parseUsecaseFilters(rawParams);
     const rows = await buildUsecaseReviewRows(prisma, {
       filters,
       ids,
-      excludeRetired,
+      excludeRetired: filters.showRetired === false,
     });
     const buffer = generateUsecaseReviewWorkbook(rows);
     return new Response(new Uint8Array(buffer), {
@@ -113,13 +112,8 @@ export async function GET(
 
   if (report === "fleet-utilization" || report === "fleet-schedule") {
     const url = new URL(request.url);
-    const rawParams: Record<string, string | undefined> = {};
-    for (const [k, v] of url.searchParams.entries()) {
-      rawParams[k] = v;
-    }
-    const filters = parseGlobalFilters(rawParams);
     const role = url.searchParams.get("role") ?? undefined;
-    const data = await getFleetReportsData({ ...filters, role });
+    const data = await getFleetReportsData({ role });
     const buffer =
       report === "fleet-utilization"
         ? generateFleetUtilizationWorkbook(data)
