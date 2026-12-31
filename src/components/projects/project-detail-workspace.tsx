@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import {
   BotStatus,
   LifecycleStatus,
@@ -18,6 +25,10 @@ import {
   CalendarRangeIcon,
   CheckCircle2Icon,
   CheckSquareIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
   ExternalLinkIcon,
   FolderIcon,
   HistoryIcon,
@@ -204,6 +215,77 @@ export interface ProjectDetailDto {
   }>;
 }
 
+function AutoGrowTaskTextarea({
+  initialValue,
+  disabled,
+  ariaLabel,
+  onCommit,
+}: {
+  initialValue: string;
+  disabled: boolean;
+  ariaLabel: string;
+  onCommit: (nextValue: string) => void;
+}) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  const [draft, setDraft] = useState(initialValue);
+
+  const resize = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, []);
+
+  useEffect(() => {
+    resize();
+  }, [draft, resize]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      resize();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [resize]);
+
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={draft}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          setDraft(initialValue);
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={() => {
+        if (disabled) return;
+        const trimmed = draft.trim();
+        if (trimmed.length < 2) {
+          setDraft(initialValue);
+          return;
+        }
+        if (trimmed !== initialValue) {
+          onCommit(trimmed);
+        } else if (draft !== initialValue) {
+          setDraft(initialValue);
+        }
+      }}
+      className="block w-full min-w-0 resize-none overflow-hidden rounded border border-transparent bg-transparent px-1.5 py-1.5 text-xs leading-snug font-medium whitespace-pre-wrap break-words [overflow-wrap:anywhere] outline-none hover:border-border focus:border-ring focus:bg-background disabled:cursor-default disabled:hover:border-transparent"
+    />
+  );
+}
+
 export function ProjectDetailWorkspace({
   project,
   pics,
@@ -224,6 +306,32 @@ export function ProjectDetailWorkspace({
   const canChangePic = canReassignProjectPic(currentUser);
 
   // Overview full editable form state (syncs on save)
+  const ovNameInputRef = useRef<HTMLInputElement | null>(null);
+  const [expandedOverviewSections, setExpandedOverviewSections] = useState<
+    Set<"initiation" | "pic" | "requirement" | "schedule" | "impact">
+  >(() => new Set());
+  const overviewSectionKeys = [
+    "initiation",
+    "pic",
+    "requirement",
+    "schedule",
+    "impact",
+  ] as const;
+  const allOverviewExpanded = overviewSectionKeys.every((k) =>
+    expandedOverviewSections.has(k),
+  );
+  const allOverviewCollapsed = expandedOverviewSections.size === 0;
+  const toggleOverviewSection = (
+    key: "initiation" | "pic" | "requirement" | "schedule" | "impact",
+  ) => {
+    setExpandedOverviewSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
   const [ovName, setOvName] = useState(project.projectName);
   const [ovUnit, setOvUnit] = useState(project.businessUnit ?? "");
   const [ovPoUnit, setOvPoUnit] = useState(project.productOwnerUnit ?? "");
@@ -256,6 +364,46 @@ export function ProjectDetailWorkspace({
   const [ovQualBefore, setOvQualBefore] = useState(project.qualityRiskBefore ?? "");
   const [ovQualAfter, setOvQualAfter] = useState(project.qualityRiskAfter ?? "");
 
+  // Baseline snapshot of persisted Overview values (used for dirty-diff Save Overview & anti-rollback)
+  const [ovBaseline, setOvBaseline] = useState(() => ({
+    projectName: project.projectName,
+    businessUnit: project.businessUnit ?? "",
+    productOwnerUnit: project.productOwnerUnit ?? "",
+    lifecycleStatus: project.lifecycleStatus,
+    priority: project.priority,
+    leadPicId: project.leadPicId ?? "",
+    picIdgName: project.picIdgName ?? "",
+    picPmoName: project.picPmoName ?? "",
+    picPmName: project.picPmName ?? "",
+    picUserName: project.picUserName ?? "",
+    picUserContact: project.picUserContact ?? "",
+    crName: project.crName ?? "",
+    crDate: project.crDate ?? "",
+    projectRefCode: project.projectRefCode ?? "",
+    projectRefRaw: project.projectRefRaw ?? "",
+    startDate: project.startDate ?? "",
+    endDate: project.endDate ?? "",
+    targetGoLiveDate: project.targetGoLiveDate ?? "",
+    goLiveDate: project.goLiveDate ?? "",
+    packageVersion: project.packageVersion ?? "",
+    requiredSoftware: project.requiredSoftware ?? "",
+    description: project.description ?? "",
+    progressNote: project.progressNote ?? "",
+    costEfficiencyBefore: project.costEfficiencyBefore ?? "",
+    costEfficiencyAfter: project.costEfficiencyAfter ?? "",
+    productivityBefore: project.productivityBefore ?? "",
+    productivityAfter: project.productivityAfter ?? "",
+    processBefore: project.processBefore ?? "",
+    processAfter: project.processAfter ?? "",
+    qualityRiskBefore: project.qualityRiskBefore ?? "",
+    qualityRiskAfter: project.qualityRiskAfter ?? "",
+  }));
+
+  // Track in-flight header quick-edit requests so Save Overview waits until header auto-save finishes
+  const [headerSavingCount, setHeaderSavingCount] = useState(0);
+  const isHeaderSaving = headerSavingCount > 0;
+  const headerTargetInputRef = useRef<HTMLInputElement | null>(null);
+
   // Multi-reference form state
   const [newFolderName, setNewFolderName] = useState("");
   const [newFolderUrl, setNewFolderUrl] = useState("");
@@ -273,6 +421,8 @@ export function ProjectDetailWorkspace({
   // Quick Add Task state (inherits single Project PIC automatically, no slider)
   const [taskTitle, setTaskTitle] = useState("");
   const [taskStage, setTaskStage] = useState<LifecycleStatus>("DEVELOPMENT");
+  const [taskDateError, setTaskDateError] = useState<string | null>(null);
+  const [taskDateNotice, setTaskDateNotice] = useState<string | null>(null);
   const [taskStatus, setTaskStatus] = useState<TaskStatus>("TODO");
   const [taskStart, setTaskStart] = useState(todayIso);
   const [taskDue, setTaskDue] = useState(() => {
@@ -393,17 +543,96 @@ export function ProjectDetailWorkspace({
     return { rangeStart, rangeEnd, lanes };
   }, [project, todayIso]);
 
-  const patchProject = (patch: Omit<Parameters<typeof updateProjectAction>[0], "id">) => {
+  const patchProject = (
+    patch: Omit<Parameters<typeof updateProjectAction>[0], "id">,
+    onErrorRevert?: () => void,
+  ) => {
+    setHeaderSavingCount((c) => c + 1);
     startTransition(async () => {
-      const res = await updateProjectAction({ id: project.id, ...patch });
-      if (!res.ok) toast.error(res.error ?? "Project update failed");
-      else toast.success("Project updated & synced");
+      try {
+        const res = await updateProjectAction({ id: project.id, ...patch });
+        if (!res.ok) {
+          onErrorRevert?.();
+          toast.error(res.error ?? "Project update failed");
+          return;
+        }
+
+        // Sync only the patched duplicate fields into Overview form & baseline (preserve unsaved edits in other fields)
+        setOvBaseline((prev) => ({
+          ...prev,
+          ...(patch.lifecycleStatus !== undefined
+            ? { lifecycleStatus: patch.lifecycleStatus }
+            : {}),
+          ...(patch.priority !== undefined
+            ? { priority: patch.priority }
+            : {}),
+          ...(patch.leadPicId !== undefined
+            ? { leadPicId: patch.leadPicId ?? "" }
+            : {}),
+          ...(patch.targetGoLiveDate !== undefined
+            ? { targetGoLiveDate: patch.targetGoLiveDate ?? "" }
+            : {}),
+        }));
+        if (patch.lifecycleStatus !== undefined) {
+          setOvStatus(patch.lifecycleStatus);
+        }
+        if (patch.priority !== undefined) {
+          setOvPriority(patch.priority);
+        }
+        if (patch.leadPicId !== undefined) {
+          setOvLeadPicId(patch.leadPicId ?? "");
+        }
+        if (patch.targetGoLiveDate !== undefined) {
+          setOvTargetGoLive(patch.targetGoLiveDate ?? "");
+        }
+
+        router.refresh();
+        toast.success("Project updated & synced");
+      } finally {
+        setHeaderSavingCount((c) => Math.max(0, c - 1));
+      }
     });
+  };
+
+  const handleTaskStartChange = (nextStart: string) => {
+    setTaskStart(nextStart);
+    if (nextStart && taskDue && nextStart > taskDue) {
+      setTaskDue(nextStart);
+      setTaskDateError(null);
+      setTaskDateNotice("Target Date disesuaikan ke Start Date.");
+      return;
+    }
+    setTaskDateNotice(null);
+    if (nextStart && taskDue && taskDue < nextStart) {
+      setTaskDateError("Target Date tidak boleh sebelum Start Date.");
+    } else {
+      setTaskDateError(null);
+    }
+  };
+
+  const handleTaskDueChange = (nextDue: string) => {
+    setTaskDue(nextDue);
+    setTaskDateNotice(null);
+    if (taskStart && nextDue && nextDue < taskStart) {
+      setTaskDateError("Target Date tidak boleh sebelum Start Date.");
+    } else {
+      setTaskDateError(null);
+    }
   };
 
   const handleCreateTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskTitle.trim()) return;
+    const effectiveStart = taskStart || todayIso;
+    const effectiveDue = taskDue || effectiveStart;
+    if (effectiveStart && effectiveDue && effectiveDue < effectiveStart) {
+      const msg = "Target Date tidak boleh sebelum Start Date.";
+      setTaskDateError(msg);
+      toast.error(msg);
+      return;
+    }
+    setTaskDateError(null);
+    setTaskDateNotice(null);
     startTransition(async () => {
       const res = await createTaskAction({
         projectId: project.id,
@@ -412,8 +641,8 @@ export function ProjectDetailWorkspace({
         priority: project.priority,
         stage: taskStage,
         status: taskStatus,
-        startDate: taskStart || todayIso,
-        dueDate: taskDue || taskStart || todayIso,
+        startDate: effectiveStart,
+        dueDate: effectiveDue,
       });
       if (!res.ok) {
         toast.error(res.error ?? "Failed to add task");
@@ -580,6 +809,7 @@ export function ProjectDetailWorkspace({
                   Target Go-Live
                 </label>
                 <Input
+                  ref={headerTargetInputRef}
                   type="date"
                   defaultValue={project.targetGoLiveDate ?? ""}
                   key={`golive-${project.id}-${project.targetGoLiveDate}`}
@@ -588,7 +818,12 @@ export function ProjectDetailWorkspace({
                     if (!canEdit) return;
                     const next = e.target.value || null;
                     if (next !== project.targetGoLiveDate) {
-                      patchProject({ targetGoLiveDate: next });
+                      patchProject({ targetGoLiveDate: next }, () => {
+                        if (headerTargetInputRef.current) {
+                          headerTargetInputRef.current.value =
+                            project.targetGoLiveDate ?? "";
+                        }
+                      });
                     }
                   }}
                   className="h-8 font-mono text-xs"
@@ -628,59 +863,122 @@ export function ProjectDetailWorkspace({
           {canEdit && (
             <form
               onSubmit={handleCreateTask}
-              className="grid gap-2 rounded-xl border bg-card p-3 sm:grid-cols-12"
+              className="space-y-2.5 rounded-xl border bg-card px-4 py-3"
             >
-              <Input
-                required
-                value={taskTitle}
-                onChange={(e) => setTaskTitle(e.target.value)}
-                placeholder="New task activity for project PIC..."
-                className="h-8 text-xs sm:col-span-4"
-              />
-              <select
-                aria-label="Task Stage"
-                value={taskStage}
-                onChange={(e) => setTaskStage(e.target.value as LifecycleStatus)}
-                className="h-8 rounded-lg border bg-background px-2 text-xs sm:col-span-2"
-              >
-                <option value="DEVELOPMENT">Development</option>
-                <option value="SIT_UAT">SIT &amp; UAT</option>
-              </select>
-              <select
-                aria-label="Task Status"
-                value={taskStatus}
-                onChange={(e) => setTaskStatus(e.target.value as TaskStatus)}
-                className="h-8 rounded-lg border bg-background px-2 text-xs sm:col-span-2"
-              >
-                {(Object.keys(TASK_STATUS_META) as TaskStatus[]).map((st) => (
-                  <option key={st} value={st}>
-                    {TASK_STATUS_META[st].label}
-                  </option>
-                ))}
-              </select>
-              <Input
-                type="date"
-                value={taskStart}
-                onChange={(e) => setTaskStart(e.target.value)}
-                title="Start Date"
-                className="h-8 font-mono text-xs sm:col-span-1"
-              />
-              <Input
-                type="date"
-                value={taskDue}
-                onChange={(e) => setTaskDue(e.target.value)}
-                title="Target Date"
-                className="h-8 font-mono text-xs sm:col-span-2"
-              />
-              <Button
-                type="submit"
-                size="sm"
-                disabled={isPending}
-                className="h-8 sm:col-span-1"
-              >
-                <PlusIcon className="size-3.5" />
-                Add
-              </Button>
+              {/* Row 1: Full-width Task Activity */}
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Activity
+                </label>
+                <Input
+                  required
+                  value={taskTitle}
+                  onChange={(e) => setTaskTitle(e.target.value)}
+                  placeholder="New task activity for project PIC..."
+                  className="h-9 w-full rounded-lg text-sm"
+                />
+              </div>
+
+              {/* Row 2: Balanced Phase, Status, Start Date, Target Date & + Add */}
+              <div className="flex flex-wrap items-end gap-3 lg:flex-nowrap">
+                <div className="min-w-[160px] flex-1">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Phase
+                  </label>
+                  <select
+                    aria-label="Task Stage"
+                    value={taskStage}
+                    onChange={(e) =>
+                      setTaskStage(e.target.value as LifecycleStatus)
+                    }
+                    className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus:border-ring"
+                  >
+                    <option value="DEVELOPMENT">Development</option>
+                    <option value="SIT_UAT">SIT &amp; UAT</option>
+                  </select>
+                </div>
+
+                <div className="min-w-[140px] flex-1">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Status
+                  </label>
+                  <select
+                    aria-label="Task Status"
+                    value={taskStatus}
+                    onChange={(e) =>
+                      setTaskStatus(e.target.value as TaskStatus)
+                    }
+                    className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus:border-ring"
+                  >
+                    {(Object.keys(TASK_STATUS_META) as TaskStatus[]).map(
+                      (st) => (
+                        <option key={st} value={st}>
+                          {TASK_STATUS_META[st].label}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </div>
+
+                <div className="w-full shrink-0 sm:w-[172px]">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Start Date
+                  </label>
+                  <Input
+                    type="date"
+                    value={taskStart}
+                    onChange={(e) => handleTaskStartChange(e.target.value)}
+                    aria-label="Start Date"
+                    className="h-9 w-full rounded-lg pr-2.5 pl-3 font-mono text-sm tabular-nums dark:[color-scheme:dark]"
+                  />
+                </div>
+
+                <span
+                  aria-hidden="true"
+                  className="hidden shrink-0 pb-2 text-sm text-muted-foreground sm:inline-block"
+                >
+                  →
+                </span>
+
+                <div className="w-full shrink-0 sm:w-[172px]">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Target Date
+                  </label>
+                  <Input
+                    type="date"
+                    value={taskDue}
+                    min={taskStart || undefined}
+                    onChange={(e) => handleTaskDueChange(e.target.value)}
+                    aria-label="Target Date"
+                    aria-invalid={Boolean(taskDateError)}
+                    className={`h-9 w-full rounded-lg pr-2.5 pl-3 font-mono text-sm tabular-nums dark:[color-scheme:dark] ${
+                      taskDateError
+                        ? "border-rose-500 focus-visible:border-rose-500 focus-visible:ring-rose-500/20"
+                        : ""
+                    }`}
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={isPending}
+                  className="h-9 shrink-0 rounded-lg px-5"
+                >
+                  <PlusIcon className="size-3.5" />
+                  Add
+                </Button>
+              </div>
+
+              {taskDateError ? (
+                <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                  {taskDateError}
+                </p>
+              ) : taskDateNotice ? (
+                <p className="text-xs text-muted-foreground">
+                  {taskDateNotice}
+                </p>
+              ) : null}
             </form>
           )}
 
@@ -688,7 +986,9 @@ export function ProjectDetailWorkspace({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="text-xs">Task Activity</TableHead>
+                  <TableHead className="min-w-[260px] text-xs">
+                    Task Activity
+                  </TableHead>
                   <TableHead className="text-xs">Project PIC</TableHead>
                   <TableHead className="text-xs">Priority</TableHead>
                   <TableHead className="text-xs">Start → Target</TableHead>
@@ -709,46 +1009,47 @@ export function ProjectDetailWorkspace({
                 ) : (
                   project.tasks.map((t) => (
                     <TableRow key={t.id} className="hover:bg-muted/30">
-                      <TableCell className="max-w-sm py-2">
-                        <input
-                          type="text"
-                          defaultValue={t.taskTitle}
+                      <TableCell className="min-w-[260px] max-w-md py-2 align-top whitespace-normal">
+                        <AutoGrowTaskTextarea
                           key={`title-${t.id}-${t.taskTitle}`}
+                          initialValue={t.taskTitle}
                           disabled={!canEdit || isPending}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                          }}
-                          onBlur={(e) => {
-                            if (!canEdit) return;
-                            const v = e.target.value.trim();
-                            if (v.length >= 2 && v !== t.taskTitle) {
-                              startTransition(async () => {
-                                await updateTaskAction({ id: t.id, taskTitle: v });
-                                toast.success("Task updated & synced");
+                          ariaLabel={`Task activity ${t.taskTitle}`}
+                          onCommit={(v) => {
+                            startTransition(async () => {
+                              const res = await updateTaskAction({
+                                id: t.id,
+                                taskTitle: v,
                               });
-                            }
+                              if (!res.ok) {
+                                toast.error(res.error ?? "Failed to update task");
+                                return;
+                              }
+                              toast.success("Task updated & synced");
+                            });
                           }}
-                          className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-xs font-medium outline-none hover:border-border focus:border-ring focus:bg-background disabled:hover:border-transparent"
                         />
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                          {t.isRebaselined && (
-                            <span className="inline-flex items-center gap-0.5 rounded bg-blue-500/15 px-1.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
-                              <HistoryIcon className="size-2.5" /> Re-baselined
-                            </span>
-                          )}
-                          {t.scheduleWarning && (
-                            <span className="inline-flex items-center gap-0.5 rounded bg-rose-500/15 px-1.5 text-[10px] font-semibold text-rose-700 dark:text-rose-300">
-                              <AlertTriangleIcon className="size-2.5" /> Phase Overrun
-                            </span>
-                          )}
-                        </div>
+                        {(t.isRebaselined || t.scheduleWarning) && (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 px-1.5 text-[11px] text-muted-foreground">
+                            {t.isRebaselined && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-blue-500/15 px-1.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
+                                <HistoryIcon className="size-2.5" /> Re-baselined
+                              </span>
+                            )}
+                            {t.scheduleWarning && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-rose-500/15 px-1.5 text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                                <AlertTriangleIcon className="size-2.5" /> Phase Overrun
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </TableCell>
 
-                      <TableCell className="py-2 text-xs font-medium">
+                      <TableCell className="py-2.5 align-top text-xs font-medium">
                         {project.leadPicName ?? t.picName ?? "Unassigned"}
                       </TableCell>
 
-                      <TableCell className="py-2">
+                      <TableCell className="py-2 align-top">
                         <select
                           aria-label={`Priority for ${t.taskTitle}`}
                           value={t.priority}
@@ -770,7 +1071,7 @@ export function ProjectDetailWorkspace({
                         </select>
                       </TableCell>
 
-                      <TableCell className="py-2">
+                      <TableCell className="py-2 align-top">
                         <div className="flex items-center gap-1">
                           <input
                             type="date"
@@ -779,38 +1080,76 @@ export function ProjectDetailWorkspace({
                             disabled={!canEdit || isPending}
                             onBlur={(e) => {
                               if (!canEdit) return;
-                              const next = e.target.value || null;
+                              const inputEl = e.currentTarget;
+                              const next = inputEl.value || null;
                               if (next !== t.startDate) {
+                                const autoAdjustDue =
+                                  Boolean(next && t.dueDate && next > t.dueDate);
                                 startTransition(async () => {
-                                  await updateTaskAction({ id: t.id, startDate: next });
-                                  toast.success("Timeline start synced");
+                                  const res = await updateTaskAction({
+                                    id: t.id,
+                                    startDate: next,
+                                    ...(autoAdjustDue ? { dueDate: next } : {}),
+                                  });
+                                  if (!res.ok) {
+                                    inputEl.value = t.startDate ?? "";
+                                    toast.error(
+                                      res.error ?? "Failed to update start date",
+                                    );
+                                    return;
+                                  }
+                                  toast.success(
+                                    autoAdjustDue
+                                      ? "Start & Target Date disesuaikan & disinkronkan"
+                                      : "Timeline start synced",
+                                  );
                                 });
                               }
                             }}
-                            className="h-7 rounded border bg-background px-1.5 font-mono text-[11px] disabled:opacity-60"
+                            className="h-7 rounded border bg-background px-1.5 font-mono text-[11px] tabular-nums disabled:opacity-60 dark:[color-scheme:dark]"
                           />
                           <span className="text-muted-foreground">→</span>
                           <input
                             type="date"
                             defaultValue={t.dueDate ?? ""}
-                            key={`d-${t.id}-${t.dueDate}`}
+                            min={t.startDate ?? undefined}
+                            key={`d-${t.id}-${t.dueDate}-${t.startDate}`}
                             disabled={!canEdit || isPending}
                             onBlur={(e) => {
                               if (!canEdit) return;
-                              const next = e.target.value || null;
+                              const inputEl = e.currentTarget;
+                              const next = inputEl.value || null;
+                              if (next && t.startDate && next < t.startDate) {
+                                inputEl.value = t.dueDate ?? "";
+                                toast.error(
+                                  "Target Date tidak boleh sebelum Start Date.",
+                                );
+                                return;
+                              }
                               if (next !== t.dueDate) {
                                 startTransition(async () => {
-                                  await updateTaskAction({ id: t.id, dueDate: next });
+                                  const res = await updateTaskAction({
+                                    id: t.id,
+                                    dueDate: next,
+                                  });
+                                  if (!res.ok) {
+                                    inputEl.value = t.dueDate ?? "";
+                                    toast.error(
+                                      res.error ??
+                                        "Target Date tidak boleh sebelum Start Date.",
+                                    );
+                                    return;
+                                  }
                                   toast.success("Timeline target synced");
                                 });
                               }
                             }}
-                            className="h-7 rounded border bg-background px-1.5 font-mono text-[11px] disabled:opacity-60"
+                            className="h-7 rounded border bg-background px-1.5 font-mono text-[11px] tabular-nums disabled:opacity-60 dark:[color-scheme:dark]"
                           />
                         </div>
                       </TableCell>
 
-                      <TableCell className="py-2">
+                      <TableCell className="py-2 align-top">
                         <div className="flex items-center gap-2">
                           <TaskStatusBadge status={t.status} />
                           {canEdit && (
@@ -837,7 +1176,7 @@ export function ProjectDetailWorkspace({
                         </div>
                       </TableCell>
 
-                      <TableCell className="py-2 text-right">
+                      <TableCell className="py-2 text-right align-top">
                         {canEdit && (
                           <Button
                             variant="ghost"
@@ -1012,48 +1351,218 @@ export function ProjectDetailWorkspace({
         <TabsContent value="overview" className="space-y-3 pt-0">
           <form
             id="project-overview-form"
+            noValidate
             onSubmit={(e) => {
               e.preventDefault();
-              if (!canEdit) return;
+              if (!canEdit || isHeaderSaving) return;
+              if (!ovName.trim()) {
+                setExpandedOverviewSections((prev) => {
+                  const next = new Set(prev);
+                  next.add("initiation");
+                  return next;
+                });
+                toast.error("Project Name * is required");
+                requestAnimationFrame(() => {
+                  ovNameInputRef.current?.focus();
+                });
+                return;
+              }
+
+              // Build dirty-diff payload so untouched fields (including header auto-saves) are never overwritten
+              const currentValues = {
+                projectName: ovName.trim(),
+                businessUnit: ovUnit.trim(),
+                productOwnerUnit: ovPoUnit.trim(),
+                lifecycleStatus: ovStatus,
+                priority: ovPriority,
+                leadPicId: ovLeadPicId,
+                picIdgName: ovPicIdg.trim(),
+                picPmoName: ovPicPmo.trim(),
+                picPmName: ovPicPm.trim(),
+                picUserName: ovPicUserName.trim(),
+                picUserContact: ovPicUserContact.trim(),
+                crName: ovCrName.trim(),
+                crDate: ovCrDate,
+                projectRefCode: ovRefCode.trim(),
+                projectRefRaw: ovRefRaw.trim(),
+                startDate: ovStartDate,
+                endDate: ovEndDate,
+                targetGoLiveDate: ovTargetGoLive,
+                goLiveDate: ovGoLiveDate,
+                packageVersion: ovPkgVersion.trim(),
+                requiredSoftware: ovSoftware.trim(),
+                description: ovDesc.trim(),
+                progressNote: ovProgressNote.trim(),
+                costEfficiencyBefore: ovCostBefore.trim(),
+                costEfficiencyAfter: ovCostAfter.trim(),
+                productivityBefore: ovProdBefore.trim(),
+                productivityAfter: ovProdAfter.trim(),
+                processBefore: ovProcBefore.trim(),
+                processAfter: ovProcAfter.trim(),
+                qualityRiskBefore: ovQualBefore.trim(),
+                qualityRiskAfter: ovQualAfter.trim(),
+              };
+
+              const dirtyPatch: Omit<
+                Parameters<typeof updateProjectAction>[0],
+                "id"
+              > = {};
+
+              if (currentValues.projectName !== ovBaseline.projectName.trim()) {
+                dirtyPatch.projectName = currentValues.projectName;
+              }
+              if (currentValues.businessUnit !== ovBaseline.businessUnit.trim()) {
+                dirtyPatch.businessUnit = currentValues.businessUnit || null;
+              }
+              if (
+                currentValues.productOwnerUnit !==
+                ovBaseline.productOwnerUnit.trim()
+              ) {
+                dirtyPatch.productOwnerUnit =
+                  currentValues.productOwnerUnit || null;
+              }
+              if (currentValues.lifecycleStatus !== ovBaseline.lifecycleStatus) {
+                dirtyPatch.lifecycleStatus = currentValues.lifecycleStatus;
+              }
+              if (currentValues.priority !== ovBaseline.priority) {
+                dirtyPatch.priority = currentValues.priority;
+              }
+              if (currentValues.leadPicId !== ovBaseline.leadPicId) {
+                dirtyPatch.leadPicId = currentValues.leadPicId || null;
+              }
+              if (currentValues.picIdgName !== ovBaseline.picIdgName.trim()) {
+                dirtyPatch.picIdgName = currentValues.picIdgName || null;
+              }
+              if (currentValues.picPmoName !== ovBaseline.picPmoName.trim()) {
+                dirtyPatch.picPmoName = currentValues.picPmoName || null;
+              }
+              if (currentValues.picPmName !== ovBaseline.picPmName.trim()) {
+                dirtyPatch.picPmName = currentValues.picPmName || null;
+              }
+              if (currentValues.picUserName !== ovBaseline.picUserName.trim()) {
+                dirtyPatch.picUserName = currentValues.picUserName || null;
+              }
+              if (
+                currentValues.picUserContact !== ovBaseline.picUserContact.trim()
+              ) {
+                dirtyPatch.picUserContact = currentValues.picUserContact || null;
+              }
+              if (currentValues.crName !== ovBaseline.crName.trim()) {
+                dirtyPatch.crName = currentValues.crName || null;
+              }
+              if (currentValues.crDate !== ovBaseline.crDate) {
+                dirtyPatch.crDate = currentValues.crDate || null;
+              }
+              if (
+                currentValues.projectRefCode !== ovBaseline.projectRefCode.trim()
+              ) {
+                dirtyPatch.projectRefCode = currentValues.projectRefCode || null;
+              }
+              if (
+                currentValues.projectRefRaw !== ovBaseline.projectRefRaw.trim()
+              ) {
+                dirtyPatch.projectRefRaw = currentValues.projectRefRaw || null;
+              }
+              if (currentValues.startDate !== ovBaseline.startDate) {
+                dirtyPatch.startDate = currentValues.startDate || null;
+              }
+              if (currentValues.endDate !== ovBaseline.endDate) {
+                dirtyPatch.endDate = currentValues.endDate || null;
+              }
+              if (
+                currentValues.targetGoLiveDate !== ovBaseline.targetGoLiveDate
+              ) {
+                dirtyPatch.targetGoLiveDate =
+                  currentValues.targetGoLiveDate || null;
+              }
+              if (currentValues.goLiveDate !== ovBaseline.goLiveDate) {
+                dirtyPatch.goLiveDate = currentValues.goLiveDate || null;
+              }
+              if (
+                currentValues.packageVersion !== ovBaseline.packageVersion.trim()
+              ) {
+                dirtyPatch.packageVersion = currentValues.packageVersion || null;
+              }
+              if (
+                currentValues.requiredSoftware !==
+                ovBaseline.requiredSoftware.trim()
+              ) {
+                dirtyPatch.requiredSoftware =
+                  currentValues.requiredSoftware || null;
+              }
+              if (currentValues.description !== ovBaseline.description.trim()) {
+                dirtyPatch.description = currentValues.description || null;
+              }
+              if (currentValues.progressNote !== ovBaseline.progressNote.trim()) {
+                dirtyPatch.progressNote = currentValues.progressNote || null;
+              }
+              if (
+                currentValues.costEfficiencyBefore !==
+                ovBaseline.costEfficiencyBefore.trim()
+              ) {
+                dirtyPatch.costEfficiencyBefore =
+                  currentValues.costEfficiencyBefore || null;
+              }
+              if (
+                currentValues.costEfficiencyAfter !==
+                ovBaseline.costEfficiencyAfter.trim()
+              ) {
+                dirtyPatch.costEfficiencyAfter =
+                  currentValues.costEfficiencyAfter || null;
+              }
+              if (
+                currentValues.productivityBefore !==
+                ovBaseline.productivityBefore.trim()
+              ) {
+                dirtyPatch.productivityBefore =
+                  currentValues.productivityBefore || null;
+              }
+              if (
+                currentValues.productivityAfter !==
+                ovBaseline.productivityAfter.trim()
+              ) {
+                dirtyPatch.productivityAfter =
+                  currentValues.productivityAfter || null;
+              }
+              if (
+                currentValues.processBefore !== ovBaseline.processBefore.trim()
+              ) {
+                dirtyPatch.processBefore = currentValues.processBefore || null;
+              }
+              if (currentValues.processAfter !== ovBaseline.processAfter.trim()) {
+                dirtyPatch.processAfter = currentValues.processAfter || null;
+              }
+              if (
+                currentValues.qualityRiskBefore !==
+                ovBaseline.qualityRiskBefore.trim()
+              ) {
+                dirtyPatch.qualityRiskBefore =
+                  currentValues.qualityRiskBefore || null;
+              }
+              if (
+                currentValues.qualityRiskAfter !==
+                ovBaseline.qualityRiskAfter.trim()
+              ) {
+                dirtyPatch.qualityRiskAfter =
+                  currentValues.qualityRiskAfter || null;
+              }
+
+              if (Object.keys(dirtyPatch).length === 0) {
+                toast.info("No changes to save");
+                return;
+              }
+
               startTransition(async () => {
                 const res = await updateProjectAction({
                   id: project.id,
-                  projectName: ovName,
-                  businessUnit: ovUnit || null,
-                  productOwnerUnit: ovPoUnit || null,
-                  lifecycleStatus: ovStatus,
-                  priority: ovPriority,
-                  leadPicId: ovLeadPicId || null,
-                  picIdgName: ovPicIdg || null,
-                  picPmoName: ovPicPmo || null,
-                  picPmName: ovPicPm || null,
-                  picUserName: ovPicUserName || null,
-                  picUserContact: ovPicUserContact || null,
-                  crName: ovCrName || null,
-                  crDate: ovCrDate || null,
-                  projectRefCode: ovRefCode || null,
-                  projectRefRaw: ovRefRaw || null,
-                  startDate: ovStartDate || null,
-                  endDate: ovEndDate || null,
-                  targetGoLiveDate: ovTargetGoLive || null,
-                  goLiveDate: ovGoLiveDate || null,
-                  packageVersion: ovPkgVersion || null,
-                  requiredSoftware: ovSoftware || null,
-                  description: ovDesc || null,
-                  progressNote: ovProgressNote || null,
-                  costEfficiencyBefore: ovCostBefore || null,
-                  costEfficiencyAfter: ovCostAfter || null,
-                  productivityBefore: ovProdBefore || null,
-                  productivityAfter: ovProdAfter || null,
-                  processBefore: ovProcBefore || null,
-                  processAfter: ovProcAfter || null,
-                  qualityRiskBefore: ovQualBefore || null,
-                  qualityRiskAfter: ovQualAfter || null,
+                  ...dirtyPatch,
                 });
                 if (!res.ok) {
                   toast.error(res.error ?? "Failed to save project details");
                   return;
                 }
+                setOvBaseline(currentValues);
+                router.refresh();
                 toast.success("Project overview updated & logged to SyncAuditLog");
               });
             }}
@@ -1071,258 +1580,388 @@ export function ProjectDetailWorkspace({
                       <strong>{project.overallProgress}%</strong>) are managed automatically by the reconciler.
                     </CardDescription>
                   </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      disabled={allOverviewExpanded}
+                      onClick={() =>
+                        setExpandedOverviewSections(
+                          new Set(overviewSectionKeys),
+                        )
+                      }
+                    >
+                      <ChevronsUpDownIcon className="size-3.5" />
+                      Expand All
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      disabled={allOverviewCollapsed}
+                      onClick={() => setExpandedOverviewSections(new Set())}
+                    >
+                      <ChevronsDownUpIcon className="size-3.5" />
+                      Collapse All
+                    </Button>
+                  </div>
                 </div>
               </CardHeader>
               <CardContent>
                 <fieldset
                   disabled={!canEdit || isPending}
-                  className="space-y-3 text-xs"
+                  className="space-y-2.5 text-xs"
                 >
-                <div className="gap-2 grid grid-cols-2">
-                  <div className="col-span-2 text-lg font-bold">Project Initiation</div>
+                {/* 1. Project Initiation */}
+                <div className="rounded-xl border bg-card">
+                  <button
+                    type="button"
+                    aria-expanded={expandedOverviewSections.has("initiation")}
+                    onClick={() => toggleOverviewSection("initiation")}
+                    className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-bold transition hover:bg-muted/40"
+                  >
+                    {expandedOverviewSections.has("initiation") ? (
+                      <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <span>Project Initiation</span>
+                  </button>
+                  <div
+                    className={
+                      expandedOverviewSections.has("initiation")
+                        ? "space-y-2 border-t px-4 py-3"
+                        : "hidden"
+                    }
+                  >
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="mb-1 block font-bold text-[#00A39D]">Project Name *</label>
+                        <Input
+                          ref={ovNameInputRef}
+                          required
+                          value={ovName}
+                          onChange={(e) => setOvName(e.target.value)}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-bold text-[#00A39D]">Business Unit</label>
+                        <Input
+                          value={ovUnit}
+                          onChange={(e) => setOvUnit(e.target.value)}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-bold text-[#00A39D]">Product Owner Unit</label>
+                        <Input
+                          value={ovPoUnit}
+                          onChange={(e) => setOvPoUnit(e.target.value)}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-bold text-[#00A39D]">Lifecycle Status</label>
+                        <select
+                          value={ovStatus}
+                          onChange={(e) => setOvStatus(e.target.value as LifecycleStatus)}
+                          className="h-8 w-full rounded-lg border bg-background px-2 text-xs"
+                        >
+                          {(Object.keys(LIFECYCLE_META) as LifecycleStatus[]).map((st) => (
+                            <option key={st} value={st}>
+                              {LIFECYCLE_META[st].label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
 
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Project Name *</label>
-                    <Input
-                      required
-                      value={ovName}
-                      onChange={(e) => setOvName(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Business Unit</label>
-                    <Input
-                      value={ovUnit}
-                      onChange={(e) => setOvUnit(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Product Owner Unit</label>
-                    <Input
-                      value={ovPoUnit}
-                      onChange={(e) => setOvPoUnit(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Lifecycle Status</label>
-                    <select
-                      value={ovStatus}
-                      onChange={(e) => setOvStatus(e.target.value as LifecycleStatus)}
-                      className="h-8 w-full rounded-lg border bg-background px-2 text-xs"
-                    >
-                      {(Object.keys(LIFECYCLE_META) as LifecycleStatus[]).map((st) => (
-                        <option key={st} value={st}>
-                          {LIFECYCLE_META[st].label}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block font-bold text-[#00A39D]">Priority</label>
+                        <select
+                          value={ovPriority}
+                          onChange={(e) => setOvPriority(e.target.value as Priority)}
+                          className="h-8 w-full rounded-lg border bg-background px-2 text-xs"
+                        >
+                          {(Object.keys(PRIORITY_META) as Priority[]).map((pr) => (
+                            <option key={pr} value={pr}>
+                              {PRIORITY_META[pr].label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid gap-2 sm:grid-cols-2">
-
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Priority</label>
-                    <select
-                      value={ovPriority}
-                      onChange={(e) => setOvPriority(e.target.value as Priority)}
-                      className="h-8 w-full rounded-lg border bg-background px-2 text-xs"
-                    >
-                      {(Object.keys(PRIORITY_META) as Priority[]).map((pr) => (
-                        <option key={pr} value={pr}>
-                          {PRIORITY_META[pr].label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="col-span-2 text-lg mt-4 font-bold">PIC</div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">
-                      Project PIC (Single Owner)
-                    </label>
-                    <select
-                      value={ovLeadPicId}
-                      disabled={!canChangePic}
-                      onChange={(e) => setOvLeadPicId(e.target.value)}
-                      className="h-8 w-full rounded-lg border bg-background px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <option value="">Unassigned</option>
-                      {sortedPics.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.fullName} ({p.team})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">PIC IDG</label>
-                    <Input
-                      value={ovPicIdg}
-                      onChange={(e) => setOvPicIdg(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">PIC PMO</label>
-                    <Input
-                      value={ovPicPmo}
-                      onChange={(e) => setOvPicPmo(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">PIC PM</label>
-                    <Input
-                      value={ovPicPm}
-                      onChange={(e) => setOvPicPm(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">PIC User Name</label>
-                    <Input
-                      value={ovPicUserName}
-                      onChange={(e) => setOvPicUserName(e.target.value)}
-                      placeholder="Business user name"
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">PIC User Contact</label>
-                    <Input
-                      value={ovPicUserContact}
-                      onChange={(e) => setOvPicUserContact(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="col-span-2 text-lg mt-4 font-bold">Project Requirement</div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">CR Name</label>
-                    <Input
-                      value={ovCrName}
-                      onChange={(e) => setOvCrName(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">CR Date</label>
-                    <Input
-                      type="date"
-                      value={ovCrDate}
-                      onChange={(e) => setOvCrDate(e.target.value)}
-                      className="h-8 font-mono text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Project Ref Code</label>
-                    <Input
-                      value={ovRefCode}
-                      onChange={(e) => setOvRefCode(e.target.value)}
-                      className="h-8 font-mono text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Project Ref Raw</label>
-                    <Input
-                      value={ovRefRaw}
-                      onChange={(e) => setOvRefRaw(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Package Version</label>
-                    <Input
-                      value={ovPkgVersion}
-                      onChange={(e) => setOvPkgVersion(e.target.value)}
-                      className="h-8 font-mono text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Required Software</label>
-                    <Input
-                      value={ovSoftware}
-                      onChange={(e) => setOvSoftware(e.target.value)}
-                      className="h-8 text-xs"
-                    />
+                {/* 2. PIC */}
+                <div className="rounded-xl border bg-card">
+                  <button
+                    type="button"
+                    aria-expanded={expandedOverviewSections.has("pic")}
+                    onClick={() => toggleOverviewSection("pic")}
+                    className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-bold transition hover:bg-muted/40"
+                  >
+                    {expandedOverviewSections.has("pic") ? (
+                      <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <span>PIC</span>
+                  </button>
+                  <div
+                    className={
+                      expandedOverviewSections.has("pic")
+                        ? "grid gap-2 border-t px-4 py-3 sm:grid-cols-2"
+                        : "hidden"
+                    }
+                  >
+                    <div>
+                      <label className="mb-1 block font-bold text-[#00A39D]">
+                        Project PIC (Single Owner)
+                      </label>
+                      <select
+                        value={ovLeadPicId}
+                        disabled={!canChangePic}
+                        onChange={(e) => setOvLeadPicId(e.target.value)}
+                        className="h-8 w-full rounded-lg border bg-background px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <option value="">Unassigned</option>
+                        {sortedPics.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.fullName} ({p.team})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-[#00A39D]">PIC IDG</label>
+                      <Input
+                        value={ovPicIdg}
+                        onChange={(e) => setOvPicIdg(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-[#00A39D]">PIC PMO</label>
+                      <Input
+                        value={ovPicPmo}
+                        onChange={(e) => setOvPicPmo(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-[#00A39D]">PIC PM</label>
+                      <Input
+                        value={ovPicPm}
+                        onChange={(e) => setOvPicPm(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-[#00A39D]">PIC User Name</label>
+                      <Input
+                        value={ovPicUserName}
+                        onChange={(e) => setOvPicUserName(e.target.value)}
+                        placeholder="Business user name"
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-[#00A39D]">PIC User Contact</label>
+                      <Input
+                        value={ovPicUserContact}
+                        onChange={(e) => setOvPicUserContact(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="col-span-2 text-lg mt-4 font-bold">Due Date & Project Description</div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Start Date</label>
-                    <Input
-                      type="date"
-                      value={ovStartDate}
-                      onChange={(e) => setOvStartDate(e.target.value)}
-                      className="h-8 font-mono text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">End Date</label>
-                    <Input
-                      type="date"
-                      value={ovEndDate}
-                      onChange={(e) => setOvEndDate(e.target.value)}
-                      className="h-8 font-mono text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Target Go-Live</label>
-                    <Input
-                      type="date"
-                      value={ovTargetGoLive}
-                      onChange={(e) => setOvTargetGoLive(e.target.value)}
-                      className="h-8 font-mono text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Actual Go-Live</label>
-                    <Input
-                      type="date"
-                      value={ovGoLiveDate}
-                      onChange={(e) => setOvGoLiveDate(e.target.value)}
-                      className="h-8 font-mono text-xs"
-                    />
+                {/* 3. Project Requirement */}
+                <div className="rounded-xl border bg-card">
+                  <button
+                    type="button"
+                    aria-expanded={expandedOverviewSections.has("requirement")}
+                    onClick={() => toggleOverviewSection("requirement")}
+                    className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-bold transition hover:bg-muted/40"
+                  >
+                    {expandedOverviewSections.has("requirement") ? (
+                      <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <span>Project Requirement</span>
+                  </button>
+                  <div
+                    className={
+                      expandedOverviewSections.has("requirement")
+                        ? "grid gap-2 border-t px-4 py-3 sm:grid-cols-2"
+                        : "hidden"
+                    }
+                  >
+                    <div>
+                      <label className="mb-1 block font-bold text-[#00A39D]">CR Name</label>
+                      <Input
+                        value={ovCrName}
+                        onChange={(e) => setOvCrName(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-[#00A39D]">CR Date</label>
+                      <Input
+                        type="date"
+                        value={ovCrDate}
+                        onChange={(e) => setOvCrDate(e.target.value)}
+                        className="h-8 font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-[#00A39D]">Project Ref Code</label>
+                      <Input
+                        value={ovRefCode}
+                        onChange={(e) => setOvRefCode(e.target.value)}
+                        className="h-8 font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-[#00A39D]">Project Ref Raw</label>
+                      <Input
+                        value={ovRefRaw}
+                        onChange={(e) => setOvRefRaw(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-[#00A39D]">Package Version</label>
+                      <Input
+                        value={ovPkgVersion}
+                        onChange={(e) => setOvPkgVersion(e.target.value)}
+                        className="h-8 font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-bold text-[#00A39D]">Required Software</label>
+                      <Input
+                        value={ovSoftware}
+                        onChange={(e) => setOvSoftware(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Description / Scope</label>
-                    <Textarea
-                      rows={3}
-                      value={ovDesc}
-                      onChange={(e) => setOvDesc(e.target.value)}
-                      className="text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-bold text-[#00A39D]">Progress Note</label>
-                    <Textarea
-                      rows={3}
-                      value={ovProgressNote}
-                      onChange={(e) => setOvProgressNote(e.target.value)}
-                      className="text-xs"
-                    />
+                {/* 4. Due Date & Project Description */}
+                <div className="rounded-xl border bg-card">
+                  <button
+                    type="button"
+                    aria-expanded={expandedOverviewSections.has("schedule")}
+                    onClick={() => toggleOverviewSection("schedule")}
+                    className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-bold transition hover:bg-muted/40"
+                  >
+                    {expandedOverviewSections.has("schedule") ? (
+                      <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <span>Due Date &amp; Project Description</span>
+                  </button>
+                  <div
+                    className={
+                      expandedOverviewSections.has("schedule")
+                        ? "space-y-2 border-t px-4 py-3"
+                        : "hidden"
+                    }
+                  >
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block font-bold text-[#00A39D]">Start Date</label>
+                        <Input
+                          type="date"
+                          value={ovStartDate}
+                          onChange={(e) => setOvStartDate(e.target.value)}
+                          className="h-8 font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-bold text-[#00A39D]">End Date</label>
+                        <Input
+                          type="date"
+                          value={ovEndDate}
+                          onChange={(e) => setOvEndDate(e.target.value)}
+                          className="h-8 font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-bold text-[#00A39D]">Target Go-Live</label>
+                        <Input
+                          type="date"
+                          value={ovTargetGoLive}
+                          onChange={(e) => setOvTargetGoLive(e.target.value)}
+                          className="h-8 font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-bold text-[#00A39D]">Actual Go-Live</label>
+                        <Input
+                          type="date"
+                          value={ovGoLiveDate}
+                          onChange={(e) => setOvGoLiveDate(e.target.value)}
+                          className="h-8 font-mono text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block font-bold text-[#00A39D]">Description / Scope</label>
+                        <Textarea
+                          rows={3}
+                          value={ovDesc}
+                          onChange={(e) => setOvDesc(e.target.value)}
+                          className="text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-bold text-[#00A39D]">Progress Note</label>
+                        <Textarea
+                          rows={3}
+                          value={ovProgressNote}
+                          onChange={(e) => setOvProgressNote(e.target.value)}
+                          className="text-xs"
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                {/* Business Impact (Before & After) */}
-                <div className="mt-8">
-                  <div className="flex items-center gap-1.5 text-lg font-bold">
-                    <TrendingUpIcon className="size-3.5 text-[#00A39D]" />
-                    Business Impact (Before &amp; After)
-                  </div>
-                  <div className="space-y-2.5 font-semibold ">
+                {/* 5. Business Impact (Before & After) */}
+                <div className="rounded-xl border bg-card">
+                  <button
+                    type="button"
+                    aria-expanded={expandedOverviewSections.has("impact")}
+                    onClick={() => toggleOverviewSection("impact")}
+                    className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-bold transition hover:bg-muted/40"
+                  >
+                    {expandedOverviewSections.has("impact") ? (
+                      <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <TrendingUpIcon className="size-3.5 shrink-0 text-[#00A39D]" />
+                    <span>Business Impact (Before &amp; After)</span>
+                  </button>
+                  <div
+                    className={
+                      expandedOverviewSections.has("impact")
+                        ? "space-y-2.5 border-t px-4 py-3 font-semibold"
+                        : "hidden"
+                    }
+                  >
                     {(
                       [
                         {
@@ -1357,7 +1996,7 @@ export function ProjectDetailWorkspace({
                     ).map((impact) => (
                       <div
                         key={impact.label}
-                        className="rounded-md border bg-background p-2.5 space-y-1.5 "
+                        className="space-y-1.5 rounded-md border bg-background p-2.5"
                       >
                         <div className="text-md font-semibold text-foreground">
                           {impact.label}
@@ -1789,10 +2428,10 @@ export function ProjectDetailWorkspace({
                 className="px-10 py-5 cursor-pointer w-fit flex items-center ml-auto"
                 type="submit"
                 size="sm"
-                disabled={isPending}
+                disabled={isPending || isHeaderSaving}
               >
                 <SaveIcon className="size-3.5" />
-                Save Overview
+                {isHeaderSaving ? "Syncing header..." : "Save Overview"}
               </Button>
             </div>
           )}

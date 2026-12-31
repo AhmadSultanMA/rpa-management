@@ -13,7 +13,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { authorizeProjectEdit } from "@/lib/rbac-server";
 import { safeRevalidatePath } from "@/lib/revalidate";
-import { normalizeDate, todayUtc } from "../excel/normalize/dates";
+import { normalizeDate, todayUtc, toIsoDate } from "../excel/normalize/dates";
 import { normKey } from "../excel/normalize/text";
 import { withAudit } from "../services/audit";
 import { recomputeProjectRollup } from "../services/reconciler-service";
@@ -25,6 +25,7 @@ const lifecycleValues = Object.values(LifecycleStatus) as [
   LifecycleStatus,
   ...LifecycleStatus[],
 ];
+const INVALID_DATE_RANGE_ERROR = "Target Date tidak boleh sebelum Start Date.";
 
 /** Deterministic status -> progressPct mapping (progress slider removed from UI). */
 function statusToProgressPct(status: TaskStatus): number {
@@ -85,6 +86,20 @@ export async function createTaskAction(
       ? input.progressPct
       : statusToProgressPct(resolvedStatus);
 
+  // Resolve and validate dates before writing to DB (YYYY-MM-DD UTC comparison)
+  const today = todayUtc();
+  const parsedStart =
+    (input.startDate ? normalizeDate(input.startDate, false).date : null) ??
+    today;
+  const parsedDue =
+    (input.dueDate ? normalizeDate(input.dueDate, false).date : null) ??
+    new Date(parsedStart.getTime() + 7 * 86_400_000);
+  const startIso = toIsoDate(parsedStart);
+  const dueIso = toIsoDate(parsedDue);
+  if (startIso && dueIso && dueIso < startIso) {
+    return { ok: false, error: INVALID_DATE_RANGE_ERROR };
+  }
+
   const created = await withAudit(async (tx) => {
     const project = await tx.project.findUniqueOrThrow({
       where: { id: input.projectId },
@@ -127,15 +142,6 @@ export async function createTaskAction(
         },
       });
     }
-
-    // Default start/due dates when omitted so newly created tasks immediately appear on PIC Timeline
-    const today = todayUtc();
-    const parsedStart =
-      (input.startDate ? normalizeDate(input.startDate, false).date : null) ??
-      today;
-    const parsedDue =
-      (input.dueDate ? normalizeDate(input.dueDate, false).date : null) ??
-      new Date(parsedStart.getTime() + 7 * 86_400_000);
 
     const uniqueSuffix = Date.now().toString(36);
     const sourceKey = `${project.sourceKey}|${pic?.sourceKey ?? "unassigned"}|${normKey(input.taskTitle)}|${uniqueSuffix}`;
@@ -213,6 +219,27 @@ export async function updateTaskAction(
   if (!taskTarget) return { ok: false, error: "Task not found" };
   const guard = await authorizeProjectEdit(taskTarget.project.leadPicId);
   if (!guard.ok) return { ok: false, error: guard.error };
+
+  // Validate date range on create/partial update (compare resulting YYYY-MM-DD)
+  if (patch.startDate !== undefined || patch.dueDate !== undefined) {
+    const resolvedStart =
+      patch.startDate !== undefined
+        ? patch.startDate
+          ? normalizeDate(patch.startDate, false).date
+          : null
+        : taskTarget.startDate;
+    const resolvedDue =
+      patch.dueDate !== undefined
+        ? patch.dueDate
+          ? normalizeDate(patch.dueDate, false).date
+          : null
+        : taskTarget.dueDate;
+    const startIso = toIsoDate(resolvedStart);
+    const dueIso = toIsoDate(resolvedDue);
+    if (startIso && dueIso && dueIso < startIso) {
+      return { ok: false, error: INVALID_DATE_RANGE_ERROR };
+    }
+  }
 
   await withAudit(async (tx) => {
     const before = await tx.toDoTask.findUniqueOrThrow({

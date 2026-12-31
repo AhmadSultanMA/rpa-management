@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ServerRole } from "@prisma/client";
 import {
   ActivityIcon,
@@ -9,6 +9,8 @@ import {
   CalendarCheck2Icon,
   CalendarOffIcon,
   CalendarRangeIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   CpuIcon,
   DownloadIcon,
   PrinterIcon,
@@ -54,6 +56,121 @@ export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
     if (roleFilter === "ALL") return data.servers;
     return data.servers.filter((s) => s.role === roleFilter);
   }, [data.servers, roleFilter]);
+
+  // Synchronized sticky bottom horizontal scrollbar state for Robot Automation Schedule
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  const stickyScrollRef = useRef<HTMLDivElement | null>(null);
+  const syncSourceRef = useRef<"table" | "sticky" | null>(null);
+  const syncRafRef = useRef<number | null>(null);
+
+  const [scrollMetrics, setScrollMetrics] = useState({
+    scrollWidth: 0,
+    hasOverflow: false,
+    canLeft: false,
+    canRight: false,
+  });
+
+  const measureTableScroll = useCallback(() => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    const scrollWidth = el.scrollWidth;
+    const clientWidth = el.clientWidth;
+    const scrollLeft = el.scrollLeft;
+    const hasOverflow = scrollWidth > clientWidth + 1;
+    const canLeft = scrollLeft > 2;
+    const canRight = scrollLeft + clientWidth < scrollWidth - 2;
+
+    setScrollMetrics((prev) => {
+      if (
+        prev.scrollWidth === scrollWidth &&
+        prev.hasOverflow === hasOverflow &&
+        prev.canLeft === canLeft &&
+        prev.canRight === canRight
+      ) {
+        return prev;
+      }
+      return { scrollWidth, hasOverflow, canLeft, canRight };
+    });
+
+    if (
+      stickyScrollRef.current &&
+      syncSourceRef.current !== "sticky" &&
+      Math.abs(stickyScrollRef.current.scrollLeft - scrollLeft) > 1
+    ) {
+      stickyScrollRef.current.scrollLeft = scrollLeft;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== "schedule") return;
+    const frame = requestAnimationFrame(measureTableScroll);
+    const el = tableScrollRef.current;
+    const tbl = tableRef.current;
+    if (!el) {
+      return () => cancelAnimationFrame(frame);
+    }
+
+    const observer = new ResizeObserver(() => {
+      measureTableScroll();
+    });
+    observer.observe(el);
+    if (tbl) observer.observe(tbl);
+    window.addEventListener("resize", measureTableScroll);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("resize", measureTableScroll);
+    };
+  }, [activeTab, filteredServers.length, roleFilter, measureTableScroll]);
+
+  useEffect(() => {
+    return () => {
+      if (syncRafRef.current !== null) {
+        cancelAnimationFrame(syncRafRef.current);
+      }
+    };
+  }, []);
+
+  const releaseSyncLock = () => {
+    if (syncRafRef.current !== null) {
+      cancelAnimationFrame(syncRafRef.current);
+    }
+    syncRafRef.current = requestAnimationFrame(() => {
+      syncSourceRef.current = null;
+      syncRafRef.current = null;
+    });
+  };
+
+  const handleTableScroll = () => {
+    const tblEl = tableScrollRef.current;
+    if (!tblEl) return;
+    measureTableScroll();
+    if (syncSourceRef.current === "sticky") return;
+    if (stickyScrollRef.current) {
+      syncSourceRef.current = "table";
+      stickyScrollRef.current.scrollLeft = tblEl.scrollLeft;
+      releaseSyncLock();
+    }
+  };
+
+  const handleStickyScroll = () => {
+    const stEl = stickyScrollRef.current;
+    const tblEl = tableScrollRef.current;
+    if (!stEl || !tblEl) return;
+    if (syncSourceRef.current === "table") return;
+    syncSourceRef.current = "sticky";
+    tblEl.scrollLeft = stEl.scrollLeft;
+    measureTableScroll();
+    releaseSyncLock();
+  };
+
+  const nudgeHorizontal = (delta: number) => {
+    const tblEl = tableScrollRef.current;
+    if (!tblEl) return;
+    tblEl.scrollBy({ left: delta, behavior: "smooth" });
+  };
 
   const unattendedServers = useMemo(
     () =>
@@ -391,8 +508,18 @@ export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
             </div>
           </div>
 
-          <div className="w-full max-w-full overflow-x-auto rounded-xl border bg-card">
-            <table className="w-max min-w-full border-collapse text-[11px]">
+          {/* Wrapper without overflow-hidden so sticky bottom scrollbar stays pinned to <main> viewport */}
+          <div className="relative rounded-xl border bg-card">
+            <div className="relative">
+              <div
+                ref={tableScrollRef}
+                onScroll={handleTableScroll}
+                className="w-full max-w-full overflow-x-auto rounded-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden print:overflow-visible"
+              >
+                <table
+                  ref={tableRef}
+                  className="w-max min-w-full border-collapse text-[11px]"
+                >
               <thead>
                 <tr className="border-b bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:bg-muted dark:text-foreground">
                   <th colSpan={2} className="border-r px-3 py-2 text-left">
@@ -448,6 +575,70 @@ export function ReportsWorkspace({ data }: { data: FleetReportsData }) {
                 )}
               </tbody>
             </table>
+              </div>
+
+              {/* Left / Right horizontal scroll fade cues */}
+              {scrollMetrics.canLeft && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 z-[6] w-5 rounded-l-xl bg-gradient-to-r from-slate-900/12 to-transparent dark:from-black/35 print:hidden"
+                />
+              )}
+              {scrollMetrics.canRight && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-0 z-[6] w-6 rounded-r-xl bg-gradient-to-l from-slate-900/15 to-transparent dark:from-black/40 print:hidden"
+                />
+              )}
+            </div>
+
+            {/* Sticky Bottom Horizontal Scrollbar Bar (always accessible without scrolling to table bottom) */}
+            {scrollMetrics.hasOverflow && (
+              <div className="sticky -bottom-4 z-20 flex items-center gap-2 rounded-b-xl border-t border-slate-200 bg-white/95 px-2.5 py-2 shadow-[0_-4px_12px_rgba(15,23,42,0.08)] backdrop-blur-sm md:-bottom-6 dark:border-slate-700 dark:bg-slate-900/95 print:hidden">
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="outline"
+                    disabled={!scrollMetrics.canLeft}
+                    onClick={() => nudgeHorizontal(-320)}
+                    aria-label="Geser jadwal ke kiri"
+                    title="Geser ke kiri"
+                  >
+                    <ChevronLeftIcon className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="outline"
+                    disabled={!scrollMetrics.canRight}
+                    onClick={() => nudgeHorizontal(320)}
+                    aria-label="Geser jadwal ke kanan"
+                    title="Geser ke kanan"
+                  >
+                    <ChevronRightIcon className="size-3.5" />
+                  </Button>
+                </div>
+
+                <span className="hidden shrink-0 text-[11px] font-medium text-muted-foreground md:inline">
+                  Geser jadwal (01:00–24:00 WIB)
+                </span>
+
+                <div
+                  ref={stickyScrollRef}
+                  onScroll={handleStickyScroll}
+                  aria-label="Horizontal scrollbar untuk matriks jadwal"
+                  className="sticky-h-scrollbar min-w-0 flex-1 overflow-x-auto overflow-y-hidden"
+                >
+                  <div
+                    style={{
+                      width: `${Math.max(scrollMetrics.scrollWidth, 1)}px`,
+                      height: "1px",
+                    }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </TabsContent>
       </Tabs>

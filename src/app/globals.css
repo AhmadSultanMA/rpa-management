@@ -188,3 +188,51 @@
 .recharts-cartesian-grid line {
   stroke: var(--border);
 }
+
+/* Bold, high-contrast sticky horizontal scrollbar for wide schedule tables */
+.sticky-h-scrollbar {
+  scrollbar-width: auto;
+  scrollbar-color: #94a3b8 rgba(226, 232, 240, 0.7);
+}
+
+.dark .sticky-h-scrollbar {
+  scrollbar-color: #64748b #1e293b;
+}
+
+.sticky-h-scrollbar::-webkit-scrollbar {
+  height: 13px;
+}
+
+.sticky-h-scrollbar::-webkit-scrollbar-track {
+  background: rgba(226, 232, 240, 0.7);
+  border-radius: 9999px;
+}
+
+.dark .sticky-h-scrollbar::-webkit-scrollbar-track {
+  background: #1e293b;
+}
+
+.sticky-h-scrollbar::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.sticky-h-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #0d9488;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.dark .sticky-h-scrollbar::-webkit-scrollbar-thumb {
+  background: #64748b;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.dark .sticky-h-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #14b8a6;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
